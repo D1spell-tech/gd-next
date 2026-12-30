@@ -18,7 +18,7 @@ from typing import Any, Callable
 GDDL_BASE_URL = "https://gdladder.com/api"
 GDDL_API_VERSION = "v4"
 REQUEST_INTERVAL_SECONDS = 0.75  # 80 requests/minute, below the published 100/minute limit.
-USER_AGENT = "GD-Next/0.2.1 (local Geometry Dash progression analyzer)"
+USER_AGENT = "GD-Next/0.2.2 (Geometry Dash progression analyzer)"
 
 # IDs confirmed by the upstream Geode GDDL integration's Skillsets list.
 TAG_NAMES: dict[int, str] = {
@@ -268,6 +268,7 @@ def sync_gddl_catalog(
     client: GDDLClient | Any | None = None,
     progress: Callable[[int, int, int], None] | None = None,
     extra_level_ids: list[int] | None = None,
+    priority_level_ids: list[int] | None = None,
 ) -> dict[str, Any]:
     """Enrich GDDP candidates and optional player-completed IDs with GDDL data.
 
@@ -313,11 +314,22 @@ def sync_gddl_catalog(
             completed_ordered_ids.append(level_id)
             completed_seen.add(level_id)
 
-    # Completed IDs come first, even when they are also GDDP candidates.
-    # This makes small --limit batches improve the player's profile immediately.
+    priority_ordered_ids: list[int] = []
+    priority_seen: set[int] = set()
+    for raw_id in priority_level_ids or []:
+        try:
+            level_id = int(raw_id)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if level_id > 0 and level_id not in priority_seen:
+            priority_ordered_ids.append(level_id)
+            priority_seen.add(level_id)
+
+    # Completed IDs come first, followed by the player's current/next tiers.
+    # The rest of GDDP is fetched afterwards in its curated order.
     ordered_ids: list[int] = []
     seen: set[int] = set()
-    for level_id in completed_ordered_ids + gddp_ordered_ids:
+    for level_id in completed_ordered_ids + priority_ordered_ids + gddp_ordered_ids:
         if level_id not in seen:
             ordered_ids.append(level_id)
             seen.add(level_id)
@@ -379,6 +391,8 @@ def sync_gddl_catalog(
         "gddp_level_ids": len(gddp_ordered_ids),
         "completed_level_ids": len(completed_ordered_ids),
         "additional_completed_level_ids": len(completed_seen - gddp_seen),
+        "priority_level_ids": len(priority_ordered_ids),
+        "additional_priority_level_ids": len(priority_seen - gddp_seen),
         "total_target_level_ids": len(ordered_ids),
         "pending_before_run": total_pending,
         "updated_this_run": updated,
