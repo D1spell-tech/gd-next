@@ -5,6 +5,39 @@ from __future__ import annotations
 from typing import Any
 
 
+def get_current_tier_index(profile: dict[str, Any], tiers: list[dict[str, Any]]) -> int:
+    """Return the first GDDP tier whose completion requirement is not met."""
+    if not tiers:
+        return -1
+    completed = {int(value) for value in profile.get("online_completed_ids", [])}
+    for index, tier in enumerate(tiers):
+        completed_count = sum(
+            1 for raw_id in tier.get("level_ids", []) if int(raw_id) in completed
+        )
+        if completed_count < int(tier.get("required_levels", 0)):
+            return index
+    return len(tiers) - 1
+
+
+def get_progression_priority_ids(
+    profile: dict[str, Any], tiers: list[dict[str, Any]], lookahead: int = 2
+) -> list[int]:
+    """Return level IDs from the current GDDP tier and the following tiers."""
+    current_index = get_current_tier_index(profile, tiers)
+    if current_index < 0:
+        return []
+    stop_index = min(len(tiers), current_index + max(0, lookahead) + 1)
+    ordered_ids: list[int] = []
+    seen: set[int] = set()
+    for tier in tiers[current_index:stop_index]:
+        for raw_id in tier.get("level_ids", []):
+            level_id = int(raw_id)
+            if level_id > 0 and level_id not in seen:
+                ordered_ids.append(level_id)
+                seen.add(level_id)
+    return ordered_ids
+
+
 def build_recommendations(
     profile: dict[str, Any], tiers: list[dict[str, Any]], limit: int = 5
 ) -> dict[str, Any]:
@@ -22,12 +55,7 @@ def build_recommendations(
         sum(1 for level_id in tier["level_ids"] if level_id in completed)
         for tier in tiers
     ]
-
-    current_index = len(tiers) - 1
-    for index, tier in enumerate(tiers):
-        if tier_counts[index] < tier["required_levels"]:
-            current_index = index
-            break
+    current_index = get_current_tier_index(profile, tiers)
 
     def level_record(level_id: int, tier: dict[str, Any], reason: str) -> dict[str, Any]:
         return {
