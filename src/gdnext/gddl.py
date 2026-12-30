@@ -272,10 +272,10 @@ def sync_gddl_catalog(
 ) -> dict[str, Any]:
     """Enrich GDDP candidates and optional player-completed IDs with GDDL data.
 
-    Extra IDs (normally the player's completed levels) are prioritized so the
-    skill profile can become useful before the entire recommendation catalog is
-    downloaded. The cache is atomically updated after every level and resumes
-    safely after interruption.
+    Completed IDs are fetched first. Optional priority IDs (normally the
+    current GDDP tier and the next two tiers) follow before the rest of the
+    curated catalog. The cache is atomically updated after every level and
+    resumes safely after interruption.
     """
     path = Path(cache_path)
     if path.exists():
