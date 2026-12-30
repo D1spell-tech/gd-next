@@ -1,3 +1,3 @@
-"""GD Next — local Geometry Dash progression analysis."""
+"""GD Next — Geometry Dash progression analysis."""
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"
