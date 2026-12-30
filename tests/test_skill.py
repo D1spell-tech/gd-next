@@ -54,7 +54,9 @@ def test_personalized_recommendations_exclude_played_levels_and_show_skill_fit()
     recommendations = build_skill_recommendations(save, tiers, catalog, skill_profile, limit=5)
 
     assert [item["level_id"] for item in recommendations["comfort"]] == [3]
-    # Level 4 is closer to the target stretch gap (+0.5) than level 5.\n    assert [item["level_id"] for item in recommendations["stretch"]] == [4, 5]\n    assert recommendations["stretch"][0]["fit_score"] > recommendations["stretch"][1]["fit_score"]
+    # Level 4 is closer to the target stretch gap (+0.5) than level 5.
+    assert [item["level_id"] for item in recommendations["stretch"]] == [4, 5]
+    assert recommendations["stretch"][0]["fit_score"] > recommendations["stretch"][1]["fit_score"]
     assert [item["level_id"] for item in recommendations["reach"]] == [6]
     assert recommendations["stretch"][0]["reason"]
     assert recommendations["stretch"][0]["confidence"] in {"low", "medium", "high"}
