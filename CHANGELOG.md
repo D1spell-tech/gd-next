@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2 — Progression-aware GDDL sync
+
+- Prioritized completed-level lookups, followed by the player's current GDDP tier and the next two tiers.
+- Shared current-tier detection between baseline recommendations, personalized recommendations, and synchronization.
+- Added tests for active-tier prioritization and tier-window selection.
+- Added Python 3.15 to the CI matrix.
+
 ## 0.2.1 — Profile coverage and packaging fixes
 
 - Added optional synchronization of completed online level IDs from the local save; these IDs are fetched first.
