@@ -172,6 +172,7 @@ def test_completed_ids_are_prioritized_and_added_to_the_gddl_sync(tmp_path: Path
     )
     assert client.calls == [20, 99, 10]
 
+
 def test_sync_prioritizes_current_and_upcoming_gddp_tiers(tmp_path: Path):
     class FakeClient:
         def __init__(self):
