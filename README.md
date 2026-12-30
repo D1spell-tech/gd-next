@@ -2,7 +2,7 @@
 
 **GD Next** is a Python-based Geometry Dash profile analyzer and adaptive level recommender. It combines player data from a local game save with online public progression catalogs, ratings, and community skill tags.
 
-Version `0.2.1` is currently a command-line prototype. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
+Version `0.2.2` is currently a command-line prototype. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
 
 ## Why this project exists
 
@@ -26,6 +26,7 @@ The recommender has three lanes:
 - Enriches the 385 unique main-tier GDDP level IDs with GDDL v4 difficulty ratings, rating counts, names (when returned by the API), and community skill-tag votes.
 - Rate-limits GDDL requests to one every 0.75 seconds (80 requests/minute), below its published base limit of 100 requests/minute.
 - Saves the GDDL cache atomically after every level. Interrupted syncs resume by skipping fresh cache entries; records older than 14 days are refreshed by default.
+- With `--include-completed`, syncs completed levels first, then prioritizes the current GDDP tier and the next two tiers before the remaining catalog.
 - Builds per-skill estimates from the GDDL ratings of completed levels and their normalized community tag-vote shares. Sparse skill evidence is shrunk toward the player's overall rating.
 - Ranks **Comfort**, **Stretch**, and **Reach** candidates by the gap between each candidate's GDDL rating and the player's estimated ability in the candidate's tagged skill mix.
 - Explains the score and exposes a low/medium/high skill-match confidence label.
@@ -68,13 +69,13 @@ Enrich the GDDP levels with GDDL ratings and skill tags:
 gdnext sync-gddl
 ```
 
-The default sync targets the curated GDDP level IDs and writes progress to `data/gddl-levels.json`. To also fetch GDDL data for your completed online levels from the local save (prioritized so the skill profile gets useful evidence earlier), run:
+The default sync targets the curated GDDP level IDs and writes progress to `data/gddl-levels.json`. To also fetch GDDL data for your completed online levels from the local save, run:
 
 ```powershell
 gdnext sync-gddl --include-completed
 ```
 
-This option reads the save locally and does not upload it. For a smaller batch, use `gdnext sync-gddl --include-completed --limit 25`; run it again to continue. Use `--force` to refresh every cached record, or `--max-age-days 30` to change the normal cache lifetime.
+This option reads the save locally and does not upload it. Completed-level IDs are fetched first, followed by candidates in the current GDDP tier and the next two tiers. This makes limited batches reach active Comfort / Stretch / Reach candidates sooner. Remaining catalog entries then follow in GDDP order. For a smaller batch, use `gdnext sync-gddl --include-completed --limit 25`; run it again to continue. Use `--force` to refresh every cached record, or `--max-age-days 30` to change the normal cache lifetime.
 
 Analyze the default Windows save location:
 
@@ -164,7 +165,7 @@ python -m pytest
 
 ## Privacy
 
-GD Next is designed as a connected desktop client, not a hosted web service. It contacts GitHub's raw-content host when you run `sync-catalog` and `gdladder.com` when you run `sync-gddl`. By default, GDDL lookups cover the public GDDP candidate IDs. The opt-in `--include-completed` option also sends individual completed level IDs as GDDL metadata lookup paths. This reveals the queried IDs to the GDDL service, but never uploads the save file, username, attempt totals, derived skill profile, or recommendations. The `data/` directory is ignored by Git. Do not commit save files, exported profile data, API keys, or personal telemetry.
+GD Next is designed as a connected desktop client, not a hosted web service. It contacts GitHub's raw-content host when you run `sync-catalog` and `gdladder.com` when you run `sync-gddl`. By default, GDDL lookups cover the public GDDP candidate IDs. The opt-in `--include-completed` option sends individual completed level IDs as GDDL metadata lookups and prioritizes public GDDP candidates in the current and next two tiers. The GDDL service can observe requested IDs, but never receives the save file, username, attempt totals, derived skill profile, or recommendations. The `data/` directory is ignored by Git. Do not commit save files, exported profile data, API keys, or personal telemetry.
 
 The current save-import workflow does not require Geometry Dash account credentials or an OAuth login. Private player data stays on the device; only public catalog lookups and the explicitly requested completed-level ID lookups use the network.
 
