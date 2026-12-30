@@ -2,9 +2,14 @@
 
 ## Product boundary
 
-GD Next is a local-first desktop application. The local save and derived player profile stay on
-this machine. Network access is limited to refreshing public level metadata and community ratings;
-responses are cached locally. No account login or profile upload is required for the initial product.
+GD Next is an internet-connected desktop client, not a hosted web service. Version 0.2.1 is a Python CLI prototype; the planned product is a desktop GUI built on the same Python core. No dedicated GD Next server is required for the initial product.
+
+The client combines two kinds of data:
+
+- Private player data is imported from the local Geometry Dash save and processed on the user's device.
+- Public progression, rating, and skill-tag data is fetched from GDDP/GDDL and cached locally.
+
+The application is not fully offline: network access is needed to download and refresh public catalogs. Once the needed data is cached, analysis and recommendation generation can run offline. The current import flow reads the save directly and does not require Geometry Dash credentials or an OAuth login.
 
 ## Data flow
 
@@ -16,33 +21,40 @@ Windows save decoder --> typed local player profile
                               |
                               +--> completions / played levels / attempts / best %
                               |
-GDDP catalog ----------------+
-GDDL level metadata/tags -----+--> candidate pool --> deterministic ranker --> recommendations
-AREDL extreme list -----------+          |                    |
-                                         v                    v
-                                    local cache       explanation + confidence
+GDDP public catalog ----------+--> catalog synchronizer --+
+GDDL public ratings/tags ------+--> API client -------------+--> local metadata cache
+AREDL extreme list ------------+                            |
+                                                           v
+                         local profile + metadata + feedback
+                                           |
+                                           v
+                                 deterministic recommender
+                                           |
+                                           v
+                                  CLI / future desktop GUI
+
+Optional Geode companion --> explicit local telemetry export --+
 ```
 
 ## Data-source responsibilities
 
-- **Game save** — authoritative evidence about the local player's completed levels, played-level
-  records, attempt totals, and saved best percentages. It does not provide a complete event timeline
-  of every death.
-- **GDDP** — curated progression tiers and their level IDs. It is suitable for a broad progression
-  baseline, not a per-player skill model.
-- **GDDL** — source for public demon ratings and community tag votes. GD Next currently targets
-  API v4 `/api/levels/{id}` and `/tags` for the curated GDDP IDs. The local skill profile is
-  derived from completed-level evidence; it is not fetched from a remote player profile.
-- **AREDL** — specialist source for extreme demons, not the general candidate catalog.
+- **Game save** — evidence about the local player's completed levels, played-level records, attempt totals, and saved best percentages. It does not provide a complete event timeline of every death.
+- **GDDP** — curated progression tiers and their level IDs. It is suitable for a broad progression baseline, not a per-player skill model.
+- **GDDL** — source for public demon ratings and community tag votes. GD Next currently targets API v4 level and tag routes. The local skill profile is derived from completed-level evidence; it is not fetched from a remote player profile.
+- **AREDL** — planned specialist source for extreme demons, not the general candidate catalog.
+- **Optional Geode companion** — may export granular attempt/death telemetry that the save does not contain. It must remain separate from the recommendation engine and must be opt-in.
+
+## Application structure
+
+- **Python core** owns save parsing, API clients, caching, profile estimation, feedback storage, and recommendation ranking.
+- **CLI** remains useful for diagnostics, automation, and development.
+- **Desktop GUI** will call the Python core directly; it should not duplicate recommendation logic or rely on parsing CLI text output.
+- **Geode companion** is a separate optional data-collection module. Its first integration should export a documented local JSON format that the desktop client can import. No cloud relay is needed.
+- **Hosted backend** is out of scope for the initial desktop product. It would only become necessary for features such as cross-device cloud sync, shared profiles, or centralized accounts.
 
 ## Recommendation policy
 
-The ranker uses GDDP tiers to define bounded Comfort / Stretch / Reach pools, then uses GDDL ratings
-and community tag shares to estimate how each candidate compares with the player's demonstrated
-skill mix. For each skill, sparse completion evidence is shrunk toward the overall completed-level
-rating. Tag votes describe level demands, not player ability; inferred strengths and gaps must be
-shown with confidence and sample coverage. Any optional language model may explain or compare the
-ranked candidates but must never invent level IDs.
+The ranker uses GDDP tiers to define bounded Comfort / Stretch / Reach pools, then uses GDDL ratings and community tag shares to estimate how each candidate compares with the player's demonstrated skill mix. For each skill, sparse completion evidence is shrunk toward the overall completed-level rating. Tag votes describe level demands, not player ability; inferred strengths and gaps must be shown with confidence and sample coverage. Any optional language model may explain or compare the ranked candidates but must never invent level IDs.
 
 The three lanes have different roles:
 
@@ -53,8 +65,8 @@ The three lanes have different roles:
 ## Privacy and safety
 
 - Never write to the Geometry Dash save directory.
-- Never upload the save file or derived player profile. The opt-in `--include-completed` flag sends individual completed level IDs to GDDL as metadata lookups; the server can see those queried IDs.
-- Keep downloaded public metadata separate from private player data. The local `data/` cache is
-  excluded from Git.
-- Make any future Geode telemetry companion optional and local-only by default.
+- Never upload the save file or derived player profile.
+- The opt-in `--include-completed` flag sends individual completed level IDs to GDDL as metadata lookups; the service can see those queried IDs.
+- Keep downloaded public metadata separate from private player data. The local `data/` cache is excluded from Git.
+- Any future Geode telemetry export must be explicit, local, and user-controlled by default.
 - Never commit `.dat` saves, profile exports, tokens, or user-generated telemetry.
