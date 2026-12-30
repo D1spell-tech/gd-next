@@ -1,9 +1,9 @@
 # GD Next
 
 **GD Next** is a local-first Geometry Dash profile analyzer and level progression recommender.
-The project is at an early prototype stage (`0.1.0`). It currently imports a Windows
-`CCGameManager.dat` save and creates a transparent baseline recommendation from the GDDP
-main demon progression ladder.
+The project is an early local-first tool (`0.2.0`). It imports a Windows `CCGameManager.dat`
+save, syncs the curated GDDP progression list, enriches those levels with public GDDL v4
+ratings and community skill tags, and builds explainable recommendations from completed levels.
 
 ## Why this project exists
 
@@ -12,7 +12,7 @@ The goal is not to make another generic demon list. GD Next should answer:
 > Given the levels I have actually completed, my current progress, and the skills I demonstrate,
 > what should I play next — and why?
 
-The long-term target is an explainable personal profile with three recommendation lanes:
+The current target is an explainable personal profile with three recommendation lanes:
 
 - **Comfort** — achievable levels around the player's current demonstrated range.
 - **Stretch** — levels that add a manageable new difficulty or skill demand.
@@ -27,14 +27,25 @@ The long-term target is an explainable personal profile with three recommendatio
 - Reads `GLM_03` online-level records to identify already-played levels and import their
   per-level attempt totals plus normal/practice best percentages.
 - Downloads and caches the public GDDP `main-list.json` and `skill-badges.json` files.
-- Reports the current GDDP tier and separates suggestions into **Finish first**, **Comfort**,
-  **Stretch**, and **Reach**.
-- Runs locally; no profile or save data is uploaded.
+- Enriches the 385 unique main-tier GDDP level IDs with GDDL v4 difficulty ratings, rating counts,
+  names (when returned by the API), and community skill-tag votes.
+- Rate-limits GDDL requests to one every 0.75 seconds (80 requests/minute), below its published
+  base limit of 100 requests/minute.
+- Saves the GDDL cache atomically after every level. Interrupted syncs resume by skipping fresh
+  cache entries; records older than 14 days are refreshed by default.
+- Builds per-skill estimates from the GDDL ratings of completed levels and their normalized
+  community tag-vote shares. Sparse skill evidence is shrunk toward the player's overall rating.
+- Ranks **Comfort**, **Stretch**, and **Reach** candidates by the gap between each candidate's
+  GDDL rating and the player's estimated ability in the candidate's tagged skill mix.
+- Explains the score and exposes a low/medium/high skill-match confidence label.
+- Keeps the save, derived profile, and recommendations local. Only public level metadata is
+  downloaded from GDDL.
 
-**Important limitation:** this first recommender uses GDDP tier membership only. It does not
-claim to know a player's Wave/Ship/Timing ability yet. Per-level skill ratings must be fetched
-from GDDL and combined with completion evidence before skill-specific recommendations are
-trustworthy.
+**Interpretation caveat:** GDDL tag votes describe the community's view of what a level tests;
+they are not direct measurements of a player's mechanics. GD Next therefore labels its profile
+as an estimate, reports evidence coverage, and shrinks estimates with little evidence toward the
+overall completed-level rating. The first 0.2 recommender still limits candidate pools to the
+current, next, and two-ahead GDDP tiers; later versions can widen this to the full GDDL catalog.
 
 The save contains per-level attempt totals and best percentages, but not the full sequence
 of attempts or exact death positions. Fine-grained practice analytics would require an
@@ -44,7 +55,7 @@ optional Geode telemetry mod or manual feedback inside GD Next.
 
 - Windows Geometry Dash save file (Windows save format is supported first).
 - Python 3.11 or newer.
-- Internet access for the initial GDDP catalog sync. Analysis itself uses the local cached catalog.
+- Internet access for catalog synchronization. Analysis uses the local GDDP and GDDL caches.
 
 ## Install for development
 
@@ -61,6 +72,17 @@ Download the curated progression catalog:
 ```powershell
 gdnext sync-catalog
 ```
+
+Enrich the GDDP levels with GDDL ratings and skill tags:
+
+```powershell
+gdnext sync-gddl
+```
+
+The first sync targets only the curated GDDP level IDs, writes progress to `data/gddl-levels.json`,
+and resumes automatically after an interrupted run. For a smaller first batch, use
+`gdnext sync-gddl --limit 25`; run it again to continue. Use `--force` to refresh every cached
+record, or `--max-age-days 30` to change the normal cache lifetime.
 
 Analyze the default Windows save location:
 
@@ -93,9 +115,11 @@ recommender that keeps the imported profile on the user's machine and works from
 
 - [GDDP mod database](https://github.com/Minemaker0430/gddp-mod-database) — tier order,
   tier requirements, level IDs, and skill-badge vocabulary.
-- [GDDL API documentation](https://gdladder.com/api/docs) — planned source for current
-  demon metadata, level tags, and player skill information. The documented base rate limit is
-  100 requests per minute; the client will cache responses and stay well below it.
+- [GDDL API documentation](https://gdladder.com/api/docs) — source for public demon metadata and
+  community skill tags. The published base limit is 100 requests per minute. GD Next targets the
+  v4 `/api/levels/{id}` and `/tags` routes used by the [official Geode integration](https://github.com/B1rtek/Geode-GDDLIntegration/blob/master/src/Values.h).
+  Its [tag parser](https://github.com/B1rtek/Geode-GDDLIntegration/blob/master/src/objects/Skillsets.cpp)
+  confirms the v4 `tagId` + `ReactCount` fields.
 - [AREDL API](https://api.aredl.net/v2/docs) — planned specialist source for extreme demons.
 - [GD Docs: save encryption](https://github.com/gd-programming/gd.docs/blob/main/docs/topics/localfiles_encrypt_decrypt.md)
   and [game-save fields](https://boomlings.dev/resources/client/gamesave/GS_Value) — save parsing references.
@@ -113,13 +137,15 @@ documentation warns that it is slow/unreliable and may be removed.
 - [x] Transparent Finish / Comfort / Stretch / Reach baseline
 - [x] Parser and recommender tests
 
-### 0.2 — Real level metadata and skill profile
+### 0.2 — GDDL metadata and skill profile
 
-- [ ] GDDL API client with caching, throttling, and schema validation
-- [ ] Resolve level names, creator, difficulty, demon tier, and skill ratings
-- [ ] Build a weighted skill profile from completed levels
-- [ ] Avoid false precision: distinguish observed evidence from inferred skill
-- [ ] Add profile confidence and explain every recommendation
+- [x] GDDL v4 client with caching, throttling, retries, and response validation
+- [x] Resolve GDDL rating metadata and community skill-tag votes for GDDP level IDs
+- [x] Build a weighted skill profile from completed levels
+- [x] Shrink sparse per-skill evidence toward the overall completed-level rating
+- [x] Add match confidence and explain every personalized recommendation
+- [ ] Verify the API integration against live responses on a Windows machine
+- [ ] Expand candidate coverage beyond the curated GDDP tiers
 
 ### 0.3 — Personal feedback
 
@@ -152,10 +178,12 @@ python -m pytest
 
 ## Privacy
 
-GD Next is local-first. The prototype only contacts GitHub's raw-content host when you run
-`sync-catalog`. It never uploads `CCGameManager.dat`, your username, completed levels, or
-recommendations. Do not commit save files, exported profile data, or personal telemetry.
+GD Next is local-first. It contacts GitHub's raw-content host when you run `sync-catalog` and
+`gdladder.com` when you run `sync-gddl`. Those requests contain public level IDs only. The app
+never uploads `CCGameManager.dat`, your username, completed levels, derived skill profile, or
+recommendations. The `data/` directory is ignored by Git. Do not commit save files, exported
+profile data, API keys, or personal telemetry.
 
 ## License
 
-MIT. Geometry Dash and all associated game assets and names belong to their respective owners.
+[GNU General Public License v3.0 only](LICENSE) (GPL-3.0-only). Geometry Dash and all associated game assets and names belong to their respective owners.

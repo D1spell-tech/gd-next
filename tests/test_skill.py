@@ -1,0 +1,70 @@
+from gdnext.skill import build_skill_profile, build_skill_recommendations
+
+
+def test_skill_profile_uses_completed_level_ratings_and_tag_shares():
+    save = {"online_completed_ids": [100, 200], "played_online_ids": [100, 200]}
+    catalog = {
+        "100": {"rating": 10, "tags": {"wave": 0.75, "ship": 0.25}},
+        "200": {"rating": 20, "tags": {"ship": 1.0}},
+    }
+
+    profile = build_skill_profile(save, catalog)
+
+    assert profile["overall_rating"] == 15.0
+    assert profile["rated_completed_levels"] == 2
+    assert profile["tagged_completed_levels"] == 2
+    assert profile["skills"]["wave"]["observed_rating"] == 10.0
+    assert profile["skills"]["ship"]["observed_rating"] == 18.0
+    assert profile["skills"]["ship"]["evidence_levels"] == 2
+    assert profile["skills"]["wave"]["confidence"] < 1.0
+
+
+def test_skill_profile_reports_missing_or_unrated_completed_levels():
+    save = {"online_completed_ids": [100, 200, 300]}
+    catalog = {
+        "100": {"rating": 5, "tags": {"timings": 1.0}},
+        "200": {"rating": None, "default_rating": None, "tags": {}},
+    }
+    profile = build_skill_profile(save, catalog)
+    assert profile["completed_levels_without_gddl_data"] == [200, 300]
+    assert profile["rated_completed_levels"] == 1
+    assert "timings" in profile["skills"]
+
+
+def test_personalized_recommendations_exclude_played_levels_and_show_skill_fit():
+    save = {
+        "online_completed_ids": [1],
+        "played_online_ids": [1, 2],
+        "best_progress": {2: 90},
+    }
+    tiers = [
+        {"name": "Beginner", "required_levels": 2, "level_ids": [1, 2, 3]},
+        {"name": "Bronze", "required_levels": 1, "level_ids": [4, 5]},
+        {"name": "Silver", "required_levels": 1, "level_ids": [6, 7]},
+    ]
+    catalog = {
+        "1": {"rating": 6.0, "tags": {"ship": 0.6, "wave": 0.4}},
+        "2": {"rating": 5.0, "tags": {"ship": 1.0}},
+        "3": {"name": "Wave Practice", "rating": 6.0, "rating_count": 100, "tags": {"wave": 1.0}},
+        "4": {"name": "Balanced Stretch", "rating": 7.0, "rating_count": 90, "tags": {"ship": 0.5, "timings": 0.5}},
+        "5": {"name": "Wave Stretch", "rating": 8.0, "rating_count": 30, "tags": {"wave": 0.8, "timings": 0.2}},
+        "6": {"name": "Reach One", "rating": 11.0, "rating_count": 80, "tags": {"wave": 0.5, "timings": 0.5}},
+    }
+    skill_profile = build_skill_profile(save, catalog)
+    recommendations = build_skill_recommendations(save, tiers, catalog, skill_profile, limit=5)
+
+    assert [item["level_id"] for item in recommendations["comfort"]] == [3]
+    assert [item["level_id"] for item in recommendations["stretch"]] == [4, 5]
+    assert [item["level_id"] for item in recommendations["reach"]] == [6]
+    assert recommendations["stretch"][0]["reason"]
+    assert recommendations["stretch"][0]["confidence"] in {"low", "medium", "high"}
+
+
+def test_no_personalized_recommendations_without_skill_evidence():
+    result = build_skill_recommendations(
+        {"online_completed_ids": []},
+        [{"name": "Beginner", "required_levels": 1, "level_ids": [10]}],
+        {"10": {"rating": 2, "tags": {"wave": 1.0}}},
+        {"overall_rating": None, "skills": {}},
+    )
+    assert result == {"comfort": [], "stretch": [], "reach": []}

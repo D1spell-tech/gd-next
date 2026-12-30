@@ -30,17 +30,19 @@ AREDL extreme list -----------+          |                    |
   of every death.
 - **GDDP** — curated progression tiers and their level IDs. It is suitable for a broad progression
   baseline, not a per-player skill model.
-- **GDDL** — candidate source for demon metadata, tier placement, level tags, and player skill
-  aggregates. API responses must be schema-checked, cached, and rate-limited.
+- **GDDL** — source for public demon ratings and community tag votes. GD Next currently targets
+  API v4 `/api/levels/{id}` and `/tags` for the curated GDDP IDs. The local skill profile is
+  derived from completed-level evidence; it is not fetched from a remote player profile.
 - **AREDL** — specialist source for extreme demons, not the general candidate catalog.
 
 ## Recommendation policy
 
-The first release is intentionally transparent and uses GDDP tiers only. The next iteration should
-build a profile from skill ratings attached to levels the player has completed, while distinguishing
-observed evidence from inferred ability. It should not treat a level's tags as proof that the player
-is strong or weak at that skill. The ranker will produce a bounded candidate shortlist; any optional
-language model may explain or compare those candidates but must never invent level IDs.
+The ranker uses GDDP tiers to define bounded Comfort / Stretch / Reach pools, then uses GDDL ratings
+and community tag shares to estimate how each candidate compares with the player's demonstrated
+skill mix. For each skill, sparse completion evidence is shrunk toward the overall completed-level
+rating. Tag votes describe level demands, not player ability; inferred strengths and gaps must be
+shown with confidence and sample coverage. Any optional language model may explain or compare the
+ranked candidates but must never invent level IDs.
 
 The three lanes have different roles:
 
@@ -52,6 +54,7 @@ The three lanes have different roles:
 
 - Never write to the Geometry Dash save directory.
 - Never upload the save file or player profile.
-- Keep downloaded public metadata separate from private player data.
+- Keep downloaded public metadata separate from private player data. The local `data/` cache is
+  excluded from Git.
 - Make any future Geode telemetry companion optional and local-only by default.
 - Never commit `.dat` saves, profile exports, tokens, or user-generated telemetry.

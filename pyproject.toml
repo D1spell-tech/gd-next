@@ -4,12 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gd-next"
-version = "0.1.0"
-description = "Local Geometry Dash profile analyzer and progression recommender"
+version = "0.2.0"
+description = "Local Geometry Dash profile analyzer and adaptive skill-based level recommender"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
-authors = [{ name = "GD Next contributors" }]
+license = { text = "GPL-3.0-only" }
+authors = [{ name = "D1spell-tech" }]
+classifiers = ["License :: OSI Approved :: GNU General Public License v3 (GPLv3)"]
 dependencies = []
 
 [project.optional-dependencies]

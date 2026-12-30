@@ -10,8 +10,8 @@ def build_recommendations(
 ) -> dict[str, Any]:
     """Create finish/comfort/stretch/reach suggestions from local save data.
 
-    This baseline uses GDDP tier membership only. It deliberately does not
-    claim to infer skill axes until per-level GDDL skill ratings are integrated.
+    This baseline uses GDDP tier membership only. Personalized skill ranking
+    is applied separately when a local GDDL cache and enough completion evidence exist.
     """
     completed = set(profile.get("online_completed_ids", []))
     played = set(profile.get("played_online_ids", [])) | completed
@@ -38,8 +38,6 @@ def build_recommendations(
             "game_search_hint": f"Search this Level ID in Geometry Dash: {level_id}",
         }
 
-    # An incomplete level already above the early-progress threshold is often
-    # the most actionable next clear, so surface these separately.
     finish_candidates: list[dict[str, Any]] = []
     for tier in tiers:
         for level_id in tier["level_ids"]:
@@ -61,18 +59,9 @@ def build_recommendations(
         ]
         return candidates[:limit]
 
-    comfort = fresh_from_tier(
-        current_index,
-        "An unbeaten level from your current GDDP tier.",
-    )
-    stretch = fresh_from_tier(
-        current_index + 1,
-        "A next-tier level to test a small increase in difficulty.",
-    )
-    reach = fresh_from_tier(
-        current_index + 2,
-        "A longer-term challenge from two tiers above your current position.",
-    )
+    comfort = fresh_from_tier(current_index, "An unbeaten level from your current GDDP tier.")
+    stretch = fresh_from_tier(current_index + 1, "A next-tier level to test a small increase in difficulty.")
+    reach = fresh_from_tier(current_index + 2, "A longer-term challenge from two tiers above your current position.")
 
     return {
         "player_name": profile.get("player_name", ""),
@@ -82,11 +71,7 @@ def build_recommendations(
         "current_tier_completed": tier_counts[current_index],
         "current_tier_requirement": tiers[current_index]["required_levels"],
         "tier_progress": [
-            {
-                "tier": tier["name"],
-                "completed": tier_counts[index],
-                "required": tier["required_levels"],
-            }
+            {"tier": tier["name"], "completed": tier_counts[index], "required": tier["required_levels"]}
             for index, tier in enumerate(tiers)
         ],
         "recommendations": {
@@ -95,5 +80,5 @@ def build_recommendations(
             "stretch": stretch,
             "reach": reach,
         },
-        "method": "GDDP tier baseline; skill-tag personalization is not enabled yet.",
+        "method": "GDDP tier baseline; GDDL skill personalization needs more cached completed-level evidence.",
     }

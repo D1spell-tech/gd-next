@@ -56,10 +56,10 @@ requiring the profile to be imported into a remote account.
 - **GDDP** provides a curated 16-tier demon progression list. The current `main-list.json` reviewed
   on 2026-12-30 contained 385 unique main-tier level IDs. The companion `skill-badges.json` is a
   62-entry vocabulary of badge/tag definitions; it does not itself assign per-level skill ratings.
-- **GDDL** should be the main source for the broad demon catalog, community tier ratings and skill
-  tags. Its documented API includes level search, trending/popular levels, per-level tags and a
-  user-skills endpoint. The published base limit is 100 requests per minute; GD Next should cache
-  results and use much less than that.
+- **GDDL** supplies public level ratings and community skill-tag votes. The official Geode
+  integration currently uses API v4 routes `/api/levels/{id}` and `/api/levels/{id}/tags`, and
+  switches to the v4 `tagId` response key from 2026-12-21. The published base limit is 100 requests
+  per minute. GD Next enriches only curated GDDP IDs and spaces requests by 0.75 seconds.
 - **AREDL** should supplement the catalog for extreme-demon data rather than define the whole pool.
 
 ## Reference that could not be verified
