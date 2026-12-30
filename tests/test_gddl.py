@@ -171,3 +171,47 @@ def test_completed_ids_are_prioritized_and_added_to_the_gddl_sync(tmp_path: Path
         client=client, progress=lambda *_: None,
     )
     assert client.calls == [20, 99, 10]
+
+def test_sync_prioritizes_current_and_upcoming_gddp_tiers(tmp_path: Path):
+    class FakeClient:
+        def __init__(self):
+            self.calls = []
+
+        def fetch_level(self, level_id):
+            self.calls.append(level_id)
+            return {
+                "level_id": level_id,
+                "rating": float(level_id),
+                "tags": {"wave": 1.0},
+                "available": True,
+                "api_version": "v4",
+                "synced_at": "2026-12-30T12:00:00+00:00",
+            }
+
+    tiers = [
+        {"level_ids": [10, 20]},
+        {"level_ids": [30, 40]},
+        {"level_ids": [50, 60]},
+        {"level_ids": [70, 80]},
+    ]
+    client = FakeClient()
+    path = tmp_path / "gddl-levels.json"
+
+    result = sync_gddl_catalog(
+        tiers,
+        path,
+        limit=4,
+        extra_level_ids=[99, 20, 99],
+        priority_level_ids=[30, 40, 50, 60, 40],
+        client=client,
+        progress=lambda *_: None,
+    )
+
+    # Completed IDs first, then active-tier candidates, then the remaining catalog.
+    assert client.calls == [99, 20, 30, 40]
+    assert result["completed_level_ids"] == 2
+    assert result["additional_completed_level_ids"] == 1
+    assert result["priority_level_ids"] == 4
+    assert result["additional_priority_level_ids"] == 0
+    assert result["total_target_level_ids"] == 9
+    assert result["complete"] is False
