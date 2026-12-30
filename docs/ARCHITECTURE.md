@@ -2,7 +2,7 @@
 
 ## Product boundary
 
-GD Next is an internet-connected desktop client, not a hosted web service. Version 0.2.1 is a Python CLI prototype; the planned product is a desktop GUI built on the same Python core. No dedicated GD Next server is required for the initial product.
+GD Next is an internet-connected desktop client, not a hosted web service. Version 0.2.2 is a Python CLI prototype; the planned product is a desktop GUI built on the same Python core. No dedicated GD Next server is required for the initial product.
 
 The client combines two kinds of data:
 
@@ -41,6 +41,7 @@ Optional Geode companion --> explicit local telemetry export --+
 - **Game save** — evidence about the local player's completed levels, played-level records, attempt totals, and saved best percentages. It does not provide a complete event timeline of every death.
 - **GDDP** — curated progression tiers and their level IDs. It is suitable for a broad progression baseline, not a per-player skill model.
 - **GDDL** — source for public demon ratings and community tag votes. GD Next currently targets API v4 level and tag routes. The local skill profile is derived from completed-level evidence; it is not fetched from a remote player profile.
+  With `--include-completed`, sync prioritizes completed-level IDs, then candidates from the current GDDP tier and the next two tiers, before the remainder of the curated catalog.
 - **AREDL** — planned specialist source for extreme demons, not the general candidate catalog.
 - **Optional Geode companion** — may export granular attempt/death telemetry that the save does not contain. It must remain separate from the recommendation engine and must be opt-in.
 
