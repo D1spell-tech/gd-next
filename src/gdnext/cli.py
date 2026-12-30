@@ -63,7 +63,7 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
                 flush=True,
             )
             print(
-                "Prioritizing current and next progression tiers: " + " -> ".join(priority_tiers),
+                "Prioritizing current tier and next two tiers: " + " -> ".join(priority_tiers),
                 flush=True,
             )
 
