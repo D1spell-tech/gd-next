@@ -1,4 +1,4 @@
-from gdnext.recommend import build_recommendations
+from gdnext.recommend import build_recommendations, get_progression_priority_ids
 
 
 def test_recommender_uses_completed_progress_and_next_tiers():
@@ -23,3 +23,21 @@ def test_recommender_uses_completed_progress_and_next_tiers():
     assert [x["level_id"] for x in result["recommendations"]["comfort"]] == []
     assert [x["level_id"] for x in result["recommendations"]["stretch"]] == [40, 50]
     assert [x["level_id"] for x in result["recommendations"]["reach"]] == [60, 70]
+
+def test_progression_priority_ids_cover_current_and_next_two_tiers():
+    tiers = [
+        {"name": "Beginner", "required_levels": 2, "level_ids": [10, 11]},
+        {"name": "Bronze", "required_levels": 1, "level_ids": [20, 21]},
+        {"name": "Silver", "required_levels": 1, "level_ids": [30, 31]},
+        {"name": "Gold", "required_levels": 1, "level_ids": [40, 41]},
+    ]
+
+    beginner_profile = {"online_completed_ids": [10]}
+    assert get_progression_priority_ids(beginner_profile, tiers) == [
+        10, 11, 20, 21, 30, 31,
+    ]
+
+    silver_profile = {"online_completed_ids": [10, 11, 20]}
+    assert get_progression_priority_ids(silver_profile, tiers) == [
+        30, 31, 40, 41,
+    ]
