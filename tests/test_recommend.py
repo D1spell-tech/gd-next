@@ -24,6 +24,7 @@ def test_recommender_uses_completed_progress_and_next_tiers():
     assert [x["level_id"] for x in result["recommendations"]["stretch"]] == [40, 50]
     assert [x["level_id"] for x in result["recommendations"]["reach"]] == [60, 70]
 
+
 def test_progression_priority_ids_cover_current_and_next_two_tiers():
     tiers = [
         {"name": "Beginner", "required_levels": 2, "level_ids": [10, 11]},
