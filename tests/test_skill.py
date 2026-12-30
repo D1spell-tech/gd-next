@@ -68,3 +68,32 @@ def test_no_personalized_recommendations_without_skill_evidence():
         {"overall_rating": None, "skills": {}},
     )
     assert result == {"comfort": [], "stretch": [], "reach": []}
+
+
+
+def test_personalization_requires_a_minimum_amount_of_profile_evidence():
+    four_levels = {
+        str(level_id): {"rating": 5 + level_id, "tags": {"wave": 1.0}}
+        for level_id in range(1, 5)
+    }
+    small_profile = build_skill_profile(
+        {"online_completed_ids": [1, 2, 3, 4]}, four_levels
+    )
+    assert small_profile["evidence_quality"] == "very low"
+    assert small_profile["personalization_ready"] is False
+
+    tag_cycle = [{"wave": 1.0}, {"ship": 1.0}, {"timings": 1.0}]
+    eight_levels = {
+        str(level_id): {
+            "rating": 5 + level_id,
+            "tags": tag_cycle[(level_id - 1) % 3],
+        }
+        for level_id in range(1, 9)
+    }
+    sufficient_profile = build_skill_profile(
+        {"online_completed_ids": list(range(1, 9))}, eight_levels
+    )
+    assert sufficient_profile["rated_completed_levels"] == 8
+    assert sufficient_profile["tagged_completed_levels"] == 8
+    assert sufficient_profile["evidence_quality"] == "moderate"
+    assert sufficient_profile["personalization_ready"] is True

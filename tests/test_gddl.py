@@ -131,3 +131,43 @@ def test_sync_catalog_persists_each_record_and_skips_fresh_cache(tmp_path: Path)
     third = sync_gddl_catalog(tiers, path, client=fake, progress=lambda *_: None)
     assert fake.calls == [10, 20, 30]
     assert third["updated_this_run"] == 0
+
+
+
+def test_completed_ids_are_prioritized_and_added_to_the_gddl_sync(tmp_path: Path):
+    class FakeClient:
+        calls = []
+
+        def fetch_level(self, level_id):
+            self.calls.append(level_id)
+            return {
+                "level_id": level_id,
+                "rating": float(level_id),
+                "tags": {"wave": 1.0},
+                "available": True,
+                "api_version": "v4",
+                "synced_at": "2026-12-30T12:00:00+00:00",
+            }
+
+    tiers = [{"level_ids": [10, 20]}]
+    client = FakeClient()
+    path = tmp_path / "gddl-levels.json"
+
+    first = sync_gddl_catalog(
+        tiers, path, limit=1, extra_level_ids=[20, 99, 20],
+        client=client, progress=lambda *_: None,
+    )
+
+    # Completed IDs are considered first; a completed GDDP candidate is deduplicated.
+    assert client.calls == [20]
+    assert first["gddp_level_ids"] == 2
+    assert first["completed_level_ids"] == 2
+    assert first["additional_completed_level_ids"] == 1
+    assert first["total_target_level_ids"] == 3
+    assert first["complete"] is False
+
+    sync_gddl_catalog(
+        tiers, path, extra_level_ids=[20, 99, 20],
+        client=client, progress=lambda *_: None,
+    )
+    assert client.calls == [20, 99, 10]

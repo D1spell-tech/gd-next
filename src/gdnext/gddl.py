@@ -18,7 +18,7 @@ from typing import Any, Callable
 GDDL_BASE_URL = "https://gdladder.com/api"
 GDDL_API_VERSION = "v4"
 REQUEST_INTERVAL_SECONDS = 0.75  # 80 requests/minute, below the published 100/minute limit.
-USER_AGENT = "GD-Next/0.2.0 (local Geometry Dash progression analyzer)"
+USER_AGENT = "GD-Next/0.2.1 (local Geometry Dash progression analyzer)"
 
 # IDs confirmed by the upstream Geode GDDL integration's Skillsets list.
 TAG_NAMES: dict[int, str] = {
@@ -267,12 +267,14 @@ def sync_gddl_catalog(
     limit: int | None = None,
     client: GDDLClient | Any | None = None,
     progress: Callable[[int, int, int], None] | None = None,
+    extra_level_ids: list[int] | None = None,
 ) -> dict[str, Any]:
-    """Enrich the curated GDDP level IDs with GDDL rating and skill-tag data.
+    """Enrich GDDP candidates and optional player-completed IDs with GDDL data.
 
-    The cache is atomically updated after each level, so an interrupted first
-    sync resumes without discarding completed requests. Only GDDP levels are
-    targeted; GD Next does not crawl the entire GDDL database.
+    Extra IDs (normally the player's completed levels) are prioritized so the
+    skill profile can become useful before the entire recommendation catalog is
+    downloaded. The cache is atomically updated after every level and resumes
+    safely after interruption.
     """
     path = Path(cache_path)
     if path.exists():
@@ -288,17 +290,37 @@ def sync_gddl_catalog(
     levels: dict[str, Any] = stored.setdefault("levels", {})
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(days=max(0, max_age_days))
-    ordered_ids: list[int] = []
-    seen: set[int] = set()
+    gddp_ordered_ids: list[int] = []
+    gddp_seen: set[int] = set()
     for tier in tiers:
         for raw_id in tier.get("level_ids", []):
             try:
                 level_id = int(raw_id)
             except (TypeError, ValueError, OverflowError):
                 continue
-            if level_id > 0 and level_id not in seen:
-                ordered_ids.append(level_id)
-                seen.add(level_id)
+            if level_id > 0 and level_id not in gddp_seen:
+                gddp_ordered_ids.append(level_id)
+                gddp_seen.add(level_id)
+
+    completed_ordered_ids: list[int] = []
+    completed_seen: set[int] = set()
+    for raw_id in extra_level_ids or []:
+        try:
+            level_id = int(raw_id)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if level_id > 0 and level_id not in completed_seen:
+            completed_ordered_ids.append(level_id)
+            completed_seen.add(level_id)
+
+    # Completed IDs come first, even when they are also GDDP candidates.
+    # This makes small --limit batches improve the player's profile immediately.
+    ordered_ids: list[int] = []
+    seen: set[int] = set()
+    for level_id in completed_ordered_ids + gddp_ordered_ids:
+        if level_id not in seen:
+            ordered_ids.append(level_id)
+            seen.add(level_id)
 
     pending: list[int] = []
     for level_id in ordered_ids:
@@ -354,7 +376,10 @@ def sync_gddl_catalog(
         "source": "GDDL API v4",
         "api_version": GDDL_API_VERSION,
         "synced_at": datetime.now(timezone.utc).isoformat(),
-        "gddp_level_ids": len(ordered_ids),
+        "gddp_level_ids": len(gddp_ordered_ids),
+        "completed_level_ids": len(completed_ordered_ids),
+        "additional_completed_level_ids": len(completed_seen - gddp_seen),
+        "total_target_level_ids": len(ordered_ids),
         "pending_before_run": total_pending,
         "updated_this_run": updated,
         "not_found": missing,

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 — Profile coverage and packaging fixes
+
+- Added optional synchronization of completed online level IDs from the local save; these IDs are fetched first.
+- Added a minimum evidence threshold before personalized recommendations replace the GDDP baseline.
+- Added explicit profile evidence quality and coverage messaging.
+- Replaced deprecated setuptools license metadata with the SPDX expression GPL-3.0-only.
+- Updated Windows setup instructions to use the active `python` interpreter instead of requiring a registered Python 3.11 launcher runtime.
+- Added Python 3.14 to the CI matrix.
+
 ## 0.2.0 — GDDL skill profile
 
 - Licensed the project under GNU GPL version 3 only (GPL-3.0-only).

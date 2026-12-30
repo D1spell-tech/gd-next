@@ -44,24 +44,40 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
         if args.limit is not None and args.limit < 1:
             print("ERROR: --limit must be a positive integer.", file=sys.stderr)
             return 2
+
+        completed_ids: list[int] = []
+        if args.include_completed:
+            save_path = Path(args.save).expanduser() if args.save else default_save_path()
+            player_profile = extract_profile(load_save(save_path))
+            completed_ids = player_profile["online_completed_ids"]
+            print(
+                f"Using {len(completed_ids)} completed online level IDs from the local save "
+                f"({save_path}). Individual IDs are sent to GDDL for metadata lookups; the save is not uploaded.",
+                flush=True,
+            )
+
         result = sync_gddl_catalog(
             tiers,
             data_dir / "gddl-levels.json",
             force=args.force,
             max_age_days=args.max_age_days,
             limit=args.limit,
+            extra_level_ids=completed_ids,
             progress=lambda current, total, level_id: print(
                 f"[{current}/{total}] Fetching GDDL data for level {level_id}...",
                 flush=True,
             ),
         )
-    except (CatalogError, GDDLError) as exc:
+    except (CatalogError, GDDLError, SaveFileError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
     print("GDDL catalog synchronized:")
     print(f"  API:                 {result['api_version']}")
     print(f"  GDDP level IDs:      {result['gddp_level_ids']}")
+    print(f"  Completed IDs:       {result['completed_level_ids']}")
+    print(f"  Extra completed IDs: {result['additional_completed_level_ids']}")
+    print(f"  Total targets:       {result['total_target_level_ids']}")
     print(f"  Updated this run:    {result['updated_this_run']}")
     print(f"  Cached levels:       {result['cached_levels']}")
     print(f"  Not found on GDDL:   {result['not_found']}")
@@ -87,7 +103,11 @@ def command_analyze(args: argparse.Namespace) -> int:
             build_skill_recommendations(profile, tiers, gddl_levels, skill_profile, limit=args.limit)
             if skill_profile else {"comfort": [], "stretch": [], "reach": []}
         )
-        personalized_ready = bool(skill_profile and skill_profile["skills"] and any(personalized.values()))
+        personalized_ready = bool(
+            skill_profile
+            and skill_profile.get("personalization_ready")
+            and any(personalized.values())
+        )
         result = dict(baseline)
         result["skill_profile"] = skill_profile
         result["skill_catalog_coverage"] = {
@@ -95,6 +115,10 @@ def command_analyze(args: argparse.Namespace) -> int:
             "cached_gddl_levels": len(gddl_levels),
             "completed_levels_with_gddl_data": skill_profile["rated_completed_levels"] if skill_profile else 0,
             "completed_levels_with_skill_tags": skill_profile["tagged_completed_levels"] if skill_profile else 0,
+            "completed_online_levels": len(profile["online_completed_ids"]),
+            "completed_ids_in_cache": sum(
+                1 for level_id in profile["online_completed_ids"] if str(level_id) in gddl_levels
+            ),
         }
         result["personalized_recommendations"] = personalized
         result["personalized"] = personalized_ready
@@ -140,8 +164,12 @@ def command_analyze(args: argparse.Namespace) -> int:
 
     coverage = result["skill_catalog_coverage"]
     print(
-        f"GDDL cache:           {coverage['cached_gddl_levels']} / "
-        f"{coverage['gddp_level_ids']} GDDP level entries"
+        f"GDDL cache:           {coverage['cached_gddl_levels']} records "
+        f"({coverage['gddp_level_ids']} GDDP candidates)"
+    )
+    print(
+        f"Completed ID cache:   {coverage['completed_ids_in_cache']} / "
+        f"{coverage['completed_online_levels']} online completions"
     )
     if skill_profile and skill_profile["overall_rating"] is not None:
         print(
@@ -149,7 +177,12 @@ def command_analyze(args: argparse.Namespace) -> int:
             f"{skill_profile['tagged_completed_levels']} with skill tags"
         )
         print(f"Estimated GDDL rating: {skill_profile['overall_rating']:.2f}")
-        if skill_profile["skills"]:
+        print(
+            f"Profile evidence:     {skill_profile['evidence_quality']} "
+            f"({skill_profile['rated_completed_levels']} rated / "
+            f"{skill_profile['tagged_completed_levels']} tagged completions)"
+        )
+        if skill_profile["personalization_ready"]:
             ranked = sorted(
                 skill_profile["skills"].items(),
                 key=lambda item: item[1]["relative_to_overall"],
@@ -165,6 +198,9 @@ def command_analyze(args: argparse.Namespace) -> int:
             )
             print(f"Relative strengths:   {strong}")
             print(f"Relative gaps:        {weak}")
+        else:
+            print("Relative skill data:  Provisional; not used for personalized ranking.")
+            print("Personalized ranking: waiting for at least 8 rated and 6 tagged completions.")
     else:
         print("Skill profile:        Not enough completed-level GDDL data yet.")
         print("  Run `gdnext sync-gddl` to enrich the local GDDP catalog.")
@@ -214,7 +250,16 @@ def build_parser() -> argparse.ArgumentParser:
     gddl_parser.add_argument("--data-dir", type=Path, default=_default_data_dir())
     gddl_parser.add_argument("--limit", type=int, help="Fetch at most this many missing/stale levels, then resume on the next run.")
     gddl_parser.add_argument("--max-age-days", type=int, default=14, help="Refresh cached GDDL records older than this many days.")
-    gddl_parser.add_argument("--force", action="store_true", help="Refresh every GDDP level, ignoring cache age.")
+    gddl_parser.add_argument("--force", action="store_true", help="Refresh every cached level, ignoring cache age.")
+    gddl_parser.add_argument(
+        "--include-completed",
+        action="store_true",
+        help="Also sync completed online level IDs from the local save; these IDs are prioritized.",
+    )
+    gddl_parser.add_argument(
+        "--save",
+        help="Path to CCGameManager.dat used with --include-completed (defaults to the Windows save path).",
+    )
     gddl_parser.set_defaults(func=command_sync_gddl)
 
     analyze_parser = subparsers.add_parser("analyze", help="Analyze CCGameManager.dat.")

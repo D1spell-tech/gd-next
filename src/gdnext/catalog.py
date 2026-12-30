@@ -28,7 +28,7 @@ def sync_catalog(data_dir: str | Path) -> dict[str, Any]:
     for filename, url in SOURCES.items():
         request = urllib.request.Request(
             url,
-            headers={"User-Agent": "GD-Next/0.2.0 (local Geometry Dash progression tool)"},
+            headers={"User-Agent": "GD-Next/0.2.1 (local Geometry Dash progression tool)"},
         )
         try:
             with urllib.request.urlopen(request, timeout=25) as response:

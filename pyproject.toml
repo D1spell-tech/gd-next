@@ -1,16 +1,16 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "gd-next"
-version = "0.2.0"
+version = "0.2.1"
 description = "Local Geometry Dash profile analyzer and adaptive skill-based level recommender"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "GPL-3.0-only" }
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 authors = [{ name = "D1spell-tech" }]
-classifiers = ["License :: OSI Approved :: GNU General Public License v3 (GPLv3)"]
 dependencies = []
 
 [project.optional-dependencies]

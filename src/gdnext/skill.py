@@ -99,12 +99,26 @@ def build_skill_profile(
 
     tagged_level_count = sum(1 for _, _, tags in rated_levels if tags)
     coverage_confidence = min(1.0, len(rated_levels) / 10.0)
+    if len(rated_levels) < 5:
+        evidence_quality = "very low"
+    elif len(rated_levels) < 8 or tagged_level_count < 6:
+        evidence_quality = "low"
+    elif len(rated_levels) < 20:
+        evidence_quality = "moderate"
+    else:
+        evidence_quality = "good"
+    personalization_ready = (
+        len(rated_levels) >= 8 and tagged_level_count >= 6 and len(skills) >= 3
+    )
     return {
         "overall_rating": round(overall_rating, 3) if overall_rating is not None else None,
         "rated_completed_levels": len(rated_levels),
         "tagged_completed_levels": tagged_level_count,
         "completed_levels_without_gddl_data": missing_ids,
         "coverage_confidence": round(coverage_confidence, 3),
+        "evidence_quality": evidence_quality,
+        "personalization_ready": personalization_ready,
+        "minimum_personalized_evidence": {"rated_completions": 8, "tagged_completions": 6},
         "skills": skills,
         "interpretation": (
             "Estimated from community GDDL ratings and skill-tag votes on completed levels; "

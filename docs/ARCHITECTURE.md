@@ -53,7 +53,7 @@ The three lanes have different roles:
 ## Privacy and safety
 
 - Never write to the Geometry Dash save directory.
-- Never upload the save file or player profile.
+- Never upload the save file or derived player profile. The opt-in `--include-completed` flag sends individual completed level IDs to GDDL as metadata lookups; the server can see those queried IDs.
 - Keep downloaded public metadata separate from private player data. The local `data/` cache is
   excluded from Git.
 - Make any future Geode telemetry companion optional and local-only by default.

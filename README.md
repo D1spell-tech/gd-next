@@ -1,7 +1,7 @@
 # GD Next
 
 **GD Next** is a local-first Geometry Dash profile analyzer and level progression recommender.
-The project is an early local-first tool (`0.2.0`). It imports a Windows `CCGameManager.dat`
+The project is an early local-first tool (`0.2.1`). It imports a Windows `CCGameManager.dat`
 save, syncs the curated GDDP progression list, enriches those levels with public GDDL v4
 ratings and community skill tags, and builds explainable recommendations from completed levels.
 
@@ -41,6 +41,8 @@ The current target is an explainable personal profile with three recommendation 
 - Keeps the save, derived profile, and recommendations local. Only public level metadata is
   downloaded from GDDL.
 
+Personalized rankings replace the GDDP baseline only after at least 8 completed levels have GDDL ratings, at least 6 of those have skill tags, and at least 3 distinct skills are represented. Until then, the app keeps the GDDP tier recommendations as the primary result and labels skill estimates provisional.
+
 **Interpretation caveat:** GDDL tag votes describe the community's view of what a level tests;
 they are not direct measurements of a player's mechanics. GD Next therefore labels its profile
 as an estimate, reports evidence coverage, and shrinks estimates with little evidence toward the
@@ -59,8 +61,12 @@ optional Geode telemetry mod or manual feedback inside GD Next.
 
 ## Install for development
 
+Use the Python interpreter already available on PATH. The Python Launcher (`py`) may not have a
+specific version registered even when `python` itself works (for example, a Scoop-managed install).
+
 ```powershell
-py -3.11 -m venv .venv
+python --version
+python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 ```
@@ -79,10 +85,17 @@ Enrich the GDDP levels with GDDL ratings and skill tags:
 gdnext sync-gddl
 ```
 
-The first sync targets only the curated GDDP level IDs, writes progress to `data/gddl-levels.json`,
-and resumes automatically after an interrupted run. For a smaller first batch, use
-`gdnext sync-gddl --limit 25`; run it again to continue. Use `--force` to refresh every cached
-record, or `--max-age-days 30` to change the normal cache lifetime.
+The default sync targets the curated GDDP level IDs and writes progress to `data/gddl-levels.json`.
+To also fetch GDDL data for your completed online levels from the local save (prioritized so the
+skill profile gets useful evidence earlier), run:
+
+```powershell
+gdnext sync-gddl --include-completed
+```
+
+This option reads the save locally and does not upload it. For a smaller batch, use
+`gdnext sync-gddl --include-completed --limit 25`; run it again to continue. Use `--force` to
+refresh every cached record, or `--max-age-days 30` to change the normal cache lifetime.
 
 Analyze the default Windows save location:
 
@@ -144,7 +157,10 @@ documentation warns that it is slow/unreliable and may be removed.
 - [x] Build a weighted skill profile from completed levels
 - [x] Shrink sparse per-skill evidence toward the overall completed-level rating
 - [x] Add match confidence and explain every personalized recommendation
-- [ ] Verify the API integration against live responses on a Windows machine
+- [x] Verify GDDL v4 against live responses on Windows and analyze a real local save
+- [x] Enrich the skill profile with completed-level IDs outside the curated GDDP list
+- [x] Require minimum evidence before using personalized rankings
+- [ ] Verify the full 385-level cache and recommendations across all three lanes
 - [ ] Expand candidate coverage beyond the curated GDDP tiers
 
 ### 0.3 — Personal feedback
@@ -179,10 +195,11 @@ python -m pytest
 ## Privacy
 
 GD Next is local-first. It contacts GitHub's raw-content host when you run `sync-catalog` and
-`gdladder.com` when you run `sync-gddl`. Those requests contain public level IDs only. The app
-never uploads `CCGameManager.dat`, your username, completed levels, derived skill profile, or
-recommendations. The `data/` directory is ignored by Git. Do not commit save files, exported
-profile data, API keys, or personal telemetry.
+`gdladder.com` when you run `sync-gddl`. By default, GDDL lookups cover the public GDDP candidate IDs.
+The opt-in `--include-completed` option also sends individual completed level IDs as GDDL metadata
+lookup paths. This reveals the queried IDs to the GDDL service, but never uploads the save file,
+username, attempt totals, derived skill profile, or recommendations. The `data/` directory is ignored
+by Git. Do not commit save files, exported profile data, API keys, or personal telemetry.
 
 ## License
 
