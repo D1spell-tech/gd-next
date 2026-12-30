@@ -7,6 +7,7 @@ from statistics import fmean
 from typing import Any
 
 from .gddl import TAG_LABELS
+from .recommend import get_current_tier_index
 
 
 def _usable_rating(record: dict[str, Any]) -> float | None:
@@ -144,15 +145,7 @@ def build_skill_recommendations(
     played = {int(value) for value in save_profile.get("played_online_ids", [])} | completed
     progress = {int(key): int(value) for key, value in save_profile.get("best_progress", {}).items()}
 
-    tier_counts = [
-        sum(1 for raw_id in tier["level_ids"] if int(raw_id) in completed)
-        for tier in tiers
-    ]
-    current_index = len(tiers) - 1
-    for index, tier in enumerate(tiers):
-        if tier_counts[index] < int(tier.get("required_levels", 0)):
-            current_index = index
-            break
+    current_index = get_current_tier_index(save_profile, tiers)
 
     lane_specs = {
         "comfort": (current_index, -1.25),
