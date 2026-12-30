@@ -10,7 +10,7 @@ from typing import Any
 
 from .catalog import CatalogError, load_main_tiers, sync_catalog
 from .gddl import GDDLError, load_gddl_catalog, sync_gddl_catalog
-from .recommend import build_recommendations
+from .recommend import build_recommendations, get_current_tier_index, get_progression_priority_ids
 from .skill import build_skill_profile, build_skill_recommendations
 from .savefile import SaveFileError, default_save_path, extract_profile, load_save
 
@@ -46,13 +46,24 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
             return 2
 
         completed_ids: list[int] = []
+        priority_ids: list[int] = []
         if args.include_completed:
             save_path = Path(args.save).expanduser() if args.save else default_save_path()
             player_profile = extract_profile(load_save(save_path))
             completed_ids = player_profile["online_completed_ids"]
+            current_index = get_current_tier_index(player_profile, tiers)
+            priority_ids = get_progression_priority_ids(player_profile, tiers, lookahead=2)
+            priority_tiers = [
+                tier["name"]
+                for tier in tiers[current_index : min(len(tiers), current_index + 3)]
+            ]
             print(
                 f"Using {len(completed_ids)} completed online level IDs from the local save "
                 f"({save_path}). Individual IDs are sent to GDDL for metadata lookups; the save is not uploaded.",
+                flush=True,
+            )
+            print(
+                "Prioritizing current and next progression tiers: " + " -> ".join(priority_tiers),
                 flush=True,
             )
 
@@ -63,6 +74,7 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
             max_age_days=args.max_age_days,
             limit=args.limit,
             extra_level_ids=completed_ids,
+            priority_level_ids=priority_ids,
             progress=lambda current, total, level_id: print(
                 f"[{current}/{total}] Fetching GDDL data for level {level_id}...",
                 flush=True,
@@ -77,6 +89,8 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
     print(f"  GDDP level IDs:      {result['gddp_level_ids']}")
     print(f"  Completed IDs:       {result['completed_level_ids']}")
     print(f"  Extra completed IDs: {result['additional_completed_level_ids']}")
+    print(f"  Priority tier IDs:   {result['priority_level_ids']}")
+    print(f"  Extra priority IDs:  {result['additional_priority_level_ids']}")
     print(f"  Total targets:       {result['total_target_level_ids']}")
     print(f"  Updated this run:    {result['updated_this_run']}")
     print(f"  Cached levels:       {result['cached_levels']}")
@@ -254,7 +268,7 @@ def build_parser() -> argparse.ArgumentParser:
     gddl_parser.add_argument(
         "--include-completed",
         action="store_true",
-        help="Also sync completed online level IDs from the local save; these IDs are prioritized.",
+        help="Sync completed IDs and prioritize the current GDDP tier plus the next two tiers from the local save.",
     )
     gddl_parser.add_argument(
         "--save",
