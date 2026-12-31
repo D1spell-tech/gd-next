@@ -277,12 +277,17 @@ class MainWindow(QMainWindow):
             f"{telemetry['lifetime_attempts']} attempts. "
             f"GDDL metadata cached: {cached}. All personal data stays local."
         )
-        self._render_tabs(report["recommendations"], report["telemetry_levels"])
+        self._render_tabs(
+            report["recommendations"],
+            report["telemetry_levels"],
+            report["telemetry_focus"],
+        )
 
     def _render_tabs(
         self,
         recommendations: dict[str, list[dict[str, Any]]],
         telemetry_levels: dict[str, dict[str, Any]],
+        telemetry_focus: list[dict[str, Any]],
     ) -> None:
         self.tabs.clear()
         for label, key in self.TABS:
@@ -300,13 +305,46 @@ class MainWindow(QMainWindow):
             layout.addStretch(1)
             scroll.setWidget(container)
             self.tabs.addTab(scroll, label)
-        self.tabs.addTab(self._telemetry_page(telemetry_levels), "Practice data")
+        self.tabs.addTab(
+            self._telemetry_page(telemetry_levels, telemetry_focus),
+            "Practice data",
+        )
 
-    def _telemetry_page(self, telemetry_levels: dict[str, dict[str, Any]]) -> QWidget:
+    def _telemetry_page(
+        self,
+        telemetry_levels: dict[str, dict[str, Any]],
+        telemetry_focus: list[dict[str, Any]],
+    ) -> QWidget:
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         container = QWidget()
         layout = QVBoxLayout(container)
+        focus_heading = QLabel("Repeated normal-mode death zones")
+        focus_heading.setStyleSheet("font-weight: 600; font-size: 15px;")
+        layout.addWidget(focus_heading)
+        if telemetry_focus:
+            explanation = QLabel(
+                "Only sections with at least 3 retained normal-mode reaches and 2 deaths "
+                "in the same 5% interval are shown. This is a practice signal, not a skill diagnosis."
+            )
+            explanation.setWordWrap(True)
+            layout.addWidget(explanation)
+            for item in telemetry_focus:
+                label = QLabel(
+                    f"{item['name']} (ID {item['level_id']}) — "
+                    f"{item['start_percent']}-{item['end_percent']}%: "
+                    f"{item['deaths']}/{item['reached']} normal-mode reaches"
+                )
+                label.setWordWrap(True)
+                layout.addWidget(label)
+        else:
+            no_focus = QLabel(
+                "No repeatable normal-mode hotspot has enough retained attempts yet."
+            )
+            no_focus.setWordWrap(True)
+            layout.addWidget(no_focus)
+
+        layout.addWidget(QLabel("Per-level attempt history"))
         if not telemetry_levels:
             empty = QLabel(
                 "No practice history imported yet. Use 'Import practice data' to load a "
@@ -330,7 +368,8 @@ class MainWindow(QMainWindow):
                 f"Attempts: {record['total_attempts']} lifetime / {record['recorded_attempts']} retained"
                 f"  ·  Deaths: {record['deaths']}"
                 f"  ·  Practice: {record['practice_attempts']}"
-                f"  ·  Best: {record['best_percent']:.1f}%"
+                f"  ·  Best: {record['best_percent']:.1f}% overall / "
+                f"{record['normal_best_percent']:.1f}% normal"
             )
             details.setWordWrap(True)
             card_layout.addWidget(heading)

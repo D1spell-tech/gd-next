@@ -229,9 +229,9 @@ def command_telemetry_summary(args: argparse.Namespace) -> int:
             f"{record['total_attempts']} attempts, {record['deaths']} retained deaths, "
             f"best {record['best_percent']:.1f}%"
         )
-        for hotspot in record["hotspots"][:2]:
+        for hotspot in record["normal_hotspots"][:2]:
             print(
-                f"  Hotspot {hotspot['start_percent']}-{hotspot['end_percent']}%: "
+                f"  Normal-mode repeat zone {hotspot['start_percent']}-{hotspot['end_percent']}%: "
                 f"{hotspot['deaths']}/{hotspot['reached']} reaches"
             )
     return 0

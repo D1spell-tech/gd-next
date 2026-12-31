@@ -55,6 +55,7 @@ def test_practice_coach_import_is_local_idempotent_and_summarizes_attempts(tmp_p
     assert record["normal_completions"] == 1
     assert record["practice_attempts"] == 1
     assert record["best_percent"] == 100.0
+    assert record["normal_best_percent"] == 100.0
     assert any(item["start_percent"] == 30 for item in record["hotspots"])
     assert summarize_telemetry(telemetry)["lifetime_attempts"] == 4
 
@@ -134,3 +135,81 @@ def test_application_analysis_includes_telemetry_without_mutating_save_profile()
     assert report["telemetry_summary"]["levels"] == 1
     assert report["telemetry_summary"]["lifetime_attempts"] == 8
     assert len(report["telemetry_levels"]) == 1
+
+
+
+def test_practice_only_progress_does_not_advance_finish_first_best_progress(tmp_path):
+    source = tmp_path / "saved.json"
+    database = tmp_path / "telemetry.sqlite3"
+    export = {
+        "v": 1,
+        "levels": {
+            "online:987654": {
+                "id": 987654,
+                "type": "online",
+                "name": "Practice-only improvement",
+                "tot": 2,
+                "comp": 0,
+                "full": 2,
+                "best": 99,
+                "att": [
+                    {"i": 1, "s": 0, "d": 65, "c": False, "p": False, "ab": False, "t": 1},
+                    {"i": 2, "s": 0, "d": 99, "c": False, "p": True, "ab": False, "t": 2},
+                ],
+            }
+        },
+    }
+    source.write_text(json.dumps(export), encoding="utf-8")
+    import_practice_coach_export(source, database)
+    telemetry = load_telemetry_map(database)
+    record = telemetry["practice-coach:online:987654"]
+    assert record["best_percent"] == 99
+    assert record["normal_best_percent"] == 65
+
+    merged = merge_telemetry_into_profile(
+        {"online_completed_ids": [], "played_online_ids": [], "best_progress": {}},
+        telemetry,
+    )
+    assert merged["best_progress"][987654] == 65
+    assert merged["played_online_ids"] == [987654]
+    assert merged["online_completed_ids"] == []
+
+
+def test_repeated_normal_mode_death_zones_require_three_reaches_and_two_deaths(tmp_path):
+    from gdnext.telemetry import build_telemetry_focus
+
+    source = tmp_path / "saved.json"
+    database = tmp_path / "telemetry.sqlite3"
+    export = {
+        "v": 1,
+        "levels": {
+            "online:456789": {
+                "id": 456789,
+                "type": "online",
+                "name": "Repeated section",
+                "tot": 4,
+                "comp": 1,
+                "full": 4,
+                "att": [
+                    {"i": 1, "s": 0, "d": 21, "c": False, "p": False, "ab": False, "t": 1},
+                    {"i": 2, "s": 0, "d": 22, "c": False, "p": False, "ab": False, "t": 2},
+                    {"i": 3, "s": 0, "d": 23, "c": False, "p": False, "ab": False, "t": 3},
+                    {"i": 4, "s": 0, "d": 100, "c": True, "p": False, "ab": False, "t": 4},
+                ],
+            }
+        },
+    }
+    source.write_text(json.dumps(export), encoding="utf-8")
+    import_practice_coach_export(source, database)
+    telemetry = load_telemetry_map(database)
+
+    record = telemetry["practice-coach:online:456789"]
+    assert record["normal_hotspots"][0]["start_percent"] == 20
+    assert record["normal_hotspots"][0]["deaths"] == 3
+    assert record["normal_hotspots"][0]["reached"] == 4
+
+    focus = build_telemetry_focus(telemetry)
+    assert len(focus) == 1
+    assert focus[0]["level_id"] == 456789
+    assert focus[0]["attempt_scope"] == "normal"
+    assert focus[0]["death_rate"] == 0.75

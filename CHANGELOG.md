@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 — Attempt-aware progression
+
+- Added normal-mode-only best-progress merging from local telemetry into Finish First.
+- Practice-only progress no longer advances progression or makes a level appear nearly completed.
+- Added repeatable normal-mode death-zone focus when an interval has at least three reaches and two deaths.
+- Added GUI and CLI summaries that label these as observed practice signals, not mechanical-skill diagnoses.
+- Added tests for normal/practice separation and evidence thresholds.
+
 ## 0.5.0 — Local practice telemetry import
 
 - Added a validated, idempotent importer for Practice Coach v1 `saved.json` exports.

@@ -12,7 +12,12 @@ from .gddl import load_gddl_catalog, load_gddl_discovery_ids
 from .recommend import build_recommendations
 from .savefile import default_save_path, extract_profile, load_save
 from .skill import build_skill_profile, build_skill_recommendations
-from .telemetry import load_telemetry_map, merge_telemetry_into_profile, summarize_telemetry
+from .telemetry import (
+    build_telemetry_focus,
+    load_telemetry_map,
+    merge_telemetry_into_profile,
+    summarize_telemetry,
+)
 
 
 def build_analysis(
@@ -90,6 +95,7 @@ def build_analysis(
     }
     result["telemetry_levels"] = telemetry
     result["telemetry_summary"] = summarize_telemetry(telemetry)
+    result["telemetry_focus"] = build_telemetry_focus(telemetry)
     result["personalized"] = personalized_ready
 
     if personalized_ready:

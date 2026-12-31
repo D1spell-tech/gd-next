@@ -2,7 +2,7 @@
 
 **GD Next** is a Python-based Geometry Dash profile analyzer and adaptive level recommender. It combines player data from a local game save with online public progression catalogs, ratings, and community skill tags.
 
-Version `0.5.0` is a desktop prototype with local Geode / Practice Coach attempt-history import. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
+Version `0.6.0` is a desktop prototype with attempt-aware progression and local practice focus. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
 
 ## Why this project exists
 
@@ -242,9 +242,9 @@ The mod does not read or modify `CCGameManager.dat`, makes no network requests, 
 
 ### 0.6 — Adaptive attempt-aware recommendations
 
-- [ ] Use death, abandon, and normal-clear history to estimate consistency.
-- [ ] Show telemetry coverage/confidence and avoid conclusions from sparse samples.
-- [ ] Suggest personal practice goals around weak sections without modifying game data.
+- [x] Use normal-mode best progress in Finish First; practice-only progress does not advance progression.
+- [x] Surface repeated normal-mode death zones only after at least 3 reaches and 2 deaths in a 5% interval.
+- [ ] Add broader consistency scoring and skill-level practice goals without drawing conclusions from sparse evidence.
 
 ## Development
 

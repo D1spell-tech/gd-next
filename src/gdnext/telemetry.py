@@ -286,25 +286,36 @@ def import_practice_coach_export(export_path: str | Path, database_path: str | P
 
 
 def _summarize_level(row: sqlite3.Row, attempts: list[dict[str, Any]]) -> dict[str, Any]:
-    deaths = [item for item in attempts if item["outcome"] == "death"]
+    all_deaths = [item for item in attempts if item["outcome"] == "death"]
     completions = [item for item in attempts if item["outcome"] == "completed"]
     abandons = [item for item in attempts if item["outcome"] == "abandoned"]
-    cold = [item for item in attempts if item["start_percent"] <= 0.5]
-    reached = [0] * 20
-    death_bins = [0] * 20
-    for attempt in attempts:
-        for index in range(20):
-            lower = float(index * 5)
-            if attempt["start_percent"] <= lower and attempt["end_percent"] >= lower:
-                reached[index] += 1
-        if attempt["outcome"] == "death":
-            index = min(19, max(0, math.ceil(attempt["end_percent"] / 5.0) - 1))
-            death_bins[index] += 1
+    normal_attempts = [item for item in attempts if not item["practice_mode"]]
+    practice_attempts = [item for item in attempts if item["practice_mode"]]
+    cold_attempts = [item for item in attempts if item["start_percent"] <= 0.5]
 
-    hotspots = []
-    for index, death_count in enumerate(death_bins):
-        reached_count = reached[index]
-        if death_count and reached_count >= 3:
+    def calculate_hotspots(
+        source_attempts: list[dict[str, Any]],
+        *,
+        min_deaths: int,
+    ) -> list[dict[str, Any]]:
+        reached = [0] * 20
+        death_bins = [0] * 20
+        for attempt in source_attempts:
+            start = attempt["start_percent"]
+            end = attempt["end_percent"]
+            for index in range(20):
+                lower = float(index * 5)
+                if start <= lower and end >= lower:
+                    reached[index] += 1
+            if attempt["outcome"] == "death":
+                index = min(19, max(0, math.ceil(end / 5.0) - 1))
+                death_bins[index] += 1
+
+        hotspots = []
+        for index, death_count in enumerate(death_bins):
+            reached_count = reached[index]
+            if death_count < min_deaths or reached_count < 3:
+                continue
             hotspots.append({
                 "start_percent": index * 5,
                 "end_percent": (index + 1) * 5,
@@ -312,27 +323,50 @@ def _summarize_level(row: sqlite3.Row, attempts: list[dict[str, Any]]) -> dict[s
                 "reached": reached_count,
                 "death_rate": round(death_count / reached_count, 3),
             })
-    hotspots.sort(key=lambda item: (-item["death_rate"], -item["deaths"], item["start_percent"]))
+        hotspots.sort(
+            key=lambda item: (-item["death_rate"], -item["deaths"], item["start_percent"])
+        )
+        return hotspots[:5]
+
+    normal_completions = [
+        item for item in completions if not item["practice_mode"]
+    ]
     recent = sorted(
-        attempts, key=lambda item: (item["timestamp_ms"], item["attempt_index"]), reverse=True
+        attempts,
+        key=lambda item: (item["timestamp_ms"], item["attempt_index"]),
+        reverse=True,
     )[:10]
     return {
-        "source": row["source_id"], "level_key": row["level_key"],
-        "level_id": int(row["level_id"]), "level_type": row["level_type"],
-        "name": row["name"], "total_attempts": int(row["total_attempts"]),
+        "source": row["source_id"],
+        "level_key": row["level_key"],
+        "level_id": int(row["level_id"]),
+        "level_type": row["level_type"],
+        "name": row["name"],
+        "total_attempts": int(row["total_attempts"]),
         "total_completions": int(row["total_completions"]),
         "full_run_attempts": int(row["full_run_attempts"]),
         "best_percent": float(row["best_percent"]),
+        "normal_best_percent": max(
+            (item["end_percent"] for item in normal_attempts),
+            default=0.0,
+        ),
         "last_played_ms": int(row["last_played_ms"]),
-        "recorded_attempts": len(attempts), "deaths": len(deaths),
+        "recorded_attempts": len(attempts),
+        "deaths": len(all_deaths),
+        "normal_deaths": sum(1 for item in normal_attempts if item["outcome"] == "death"),
         "completions": len(completions),
-        "normal_completions": sum(1 for item in completions if not item["practice_mode"]),
+        "normal_completions": len(normal_completions),
         "abandons": len(abandons),
-        "practice_attempts": sum(1 for item in attempts if item["practice_mode"]),
-        "normal_attempts": sum(1 for item in attempts if not item["practice_mode"]),
-        "cold_attempts": len(cold),
-        "cold_best_reach": max((item["end_percent"] for item in cold), default=0.0),
-        "hotspots": hotspots[:5], "recent_attempts": recent,
+        "practice_attempts": len(practice_attempts),
+        "normal_attempts": len(normal_attempts),
+        "cold_attempts": len(cold_attempts),
+        "cold_best_reach": max(
+            (item["end_percent"] for item in cold_attempts),
+            default=0.0,
+        ),
+        "hotspots": calculate_hotspots(attempts, min_deaths=1),
+        "normal_hotspots": calculate_hotspots(normal_attempts, min_deaths=2),
+        "recent_attempts": recent,
     }
 
 
@@ -386,28 +420,101 @@ def summarize_telemetry(telemetry: dict[str, dict[str, Any]]) -> dict[str, int]:
     }
 
 
+def build_telemetry_focus(
+    telemetry: dict[str, dict[str, Any]],
+    limit: int = 5,
+) -> list[dict[str, Any]]:
+    """Rank repeatable normal-mode death intervals for optional practice focus.
+
+    A section is surfaced only after at least three retained normal-mode reaches
+    and two deaths in the same 5%-wide interval. These are descriptive signals,
+    not a diagnosis of a player's mechanical weakness.
+    """
+    if limit < 1:
+        return []
+    focus: list[dict[str, Any]] = []
+    for record in telemetry.values():
+        if record.get("level_type") != "online":
+            continue
+        for hotspot in record.get("normal_hotspots", []):
+            try:
+                reached = int(hotspot["reached"])
+                deaths = int(hotspot["deaths"])
+                death_rate = float(hotspot["death_rate"])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            if reached < 3 or deaths < 2 or not math.isfinite(death_rate):
+                continue
+            focus.append({
+                "level_id": int(record["level_id"]),
+                "name": str(record.get("name") or f"Level {record['level_id']}"),
+                "start_percent": int(hotspot["start_percent"]),
+                "end_percent": int(hotspot["end_percent"]),
+                "deaths": deaths,
+                "reached": reached,
+                "death_rate": round(death_rate, 3),
+                "attempt_scope": "normal",
+            })
+    focus.sort(
+        key=lambda item: (
+            -item["death_rate"],
+            -item["deaths"],
+            -item["reached"],
+            item["level_id"],
+            item["start_percent"],
+        )
+    )
+    return focus[:limit]
+
+
 def merge_telemetry_into_profile(
     profile: dict[str, Any],
     telemetry: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
-    """Merge online attempts and retained normal-mode clears into the in-memory profile."""
+    """Merge online attempts and retained normal-mode progress into the in-memory profile.
+
+    Practice-mode percentages never advance Finish First progress. The game save
+    remains untouched; all changes are applied to a separate profile copy.
+    """
     played = {int(value) for value in profile.get("played_online_ids", [])}
     completed = {int(value) for value in profile.get("online_completed_ids", [])}
     played.update(completed)
+
+    progress: dict[int, int] = {}
+    raw_progress = profile.get("best_progress", {})
+    if isinstance(raw_progress, dict):
+        for raw_id, raw_percent in raw_progress.items():
+            try:
+                level_id = int(raw_id)
+                percent = max(0, min(100, int(raw_percent)))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if level_id > 0:
+                progress[level_id] = percent
+
     for record in telemetry.values():
         if record.get("level_type") != "online":
             continue
         try:
             level_id = int(record.get("level_id") or 0)
+            total_attempts = int(record.get("total_attempts") or 0)
+            normal_best = float(record.get("normal_best_percent") or 0.0)
         except (TypeError, ValueError, OverflowError):
             continue
-        if level_id <= 0 or int(record.get("total_attempts") or 0) <= 0:
+        if level_id <= 0 or total_attempts <= 0:
             continue
         played.add(level_id)
+        if math.isfinite(normal_best):
+            progress[level_id] = max(
+                progress.get(level_id, 0),
+                max(0, min(100, int(round(normal_best)))),
+            )
         if int(record.get("normal_completions") or 0) > 0:
             completed.add(level_id)
+
     return {
         **profile,
         "played_online_ids": sorted(played),
         "online_completed_ids": sorted(completed),
+        "best_progress": progress,
     }
