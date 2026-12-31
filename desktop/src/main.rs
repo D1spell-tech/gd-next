@@ -426,7 +426,7 @@ impl eframe::App for GdNextApp {
         self.poll_worker(&context);
         let report = self.report.clone();
 
-        egui::TopBottomPanel::top("header").show(&context, |ui| {
+        egui::Panel::top("header").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("GD Next");
                 ui.separator();
@@ -441,9 +441,9 @@ impl eframe::App for GdNextApp {
             });
         });
 
-        egui::TopBottomPanel::bottom("status").show(&context, |ui| { ui.label(&self.status); });
+        egui::Panel::bottom("status").show(&context, |ui| { ui.label(&self.status); });
 
-        egui::SidePanel::left("navigation").resizable(false).exact_width(170.0).show(&context, |ui| {
+        egui::Panel::left("navigation").resizable(false).exact_size(170.0).show(&context, |ui| {
             ui.add_space(8.0);
             for (page, label) in [
                 (Page::Overview, "Overview"), (Page::Recommendations, "Recommendations"),
