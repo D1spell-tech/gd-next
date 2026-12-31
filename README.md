@@ -125,23 +125,27 @@ Download the installer for your operating system from the [GD Next v0.8.0 releas
 
 | Operating system | Architecture | Installer |
 |---|---|---|
-| Windows | x86_64 | \`GD-Next-Setup-0.8.0.exe\` |
-| Debian / Ubuntu | amd64 | \`GD-Next_0.8.0_amd64.deb\` |
-| Linux portable | x86_64 | \`GD-Next-0.8.0-linux-x86_64.tar.gz\` |
+| Windows | x86_64 | `GD-Next-Setup-0.8.0.exe` |
+| Debian / Ubuntu | amd64 | `GD-Next_0.8.0_amd64.deb` |
+| Linux portable | x86_64 | `GD-Next-0.8.0-linux-x86_64.tar.gz` |
 
 On Windows, run the setup executable. It installs per-user, creates a Start Menu shortcut, optionally creates a desktop shortcut, and registers an uninstaller. It does not need administrator rights.
 
 On Debian or Ubuntu, install the package with:
 
-\`\`\`bash
+```bash
 sudo apt install ./GD-Next_0.8.0_amd64.deb
-\`\`\`
+```
 
-The portable Linux archive can be extracted anywhere; launch \`./gd-next-ui\` and keep \`gdnext-core\` beside it. Linux requires the system X11/Wayland, XKB, OpenGL/EGL and D-Bus runtime libraries.
+The portable Linux archive can be extracted anywhere; launch `./gd-next-ui` and keep `gdnext-core` beside it. Linux requires the system X11/Wayland, XKB, OpenGL/EGL and D-Bus runtime libraries.
 
-The Rust GUI uses the same Python core as the CLI. All operations run in the background without opening Python console windows. The GUI exposes the CLI's profile analysis, recommendation limit, local catalog search, all GDDL synchronization options, cache verification, full per-level feedback fields, attempt-history import and filtering, and JSON-backed reports. Linux users must select the Windows Geometry Dash save manually, for example from a Steam/Proton prefix.
+The Rust GUI uses the same Python core as the CLI. It starts the public GDDP catalog download automatically on first launch, so profile analysis no longer fails simply because `main-list.json` is missing. Operations run in the background without opening Python console windows. The interface includes profile analysis, recommendations, catalog search, synchronization, cache checks, feedback, and practice history.
 
-The Python core remains separately installable for scripting and terminal workflows. \`gdnext gui\` launches the Rust executable when it is available beside the CLI or on \`PATH\`.
+In **Settings → Appearance & language**, choose English or Russian, dark or light mode, one of five accent colors, and compact spacing. Spanish, French, German, Japanese, Korean, and Polish are available as Crowdin translation targets; until approved translations are imported, untranslated strings fall back to English. See [the localization guide](docs/LOCALIZATION.md) for the Crowdin workflow.
+
+The links above are the latest tagged installers (v0.8.0). Changes currently on `main`, including the updated onboarding, customization, and localization, will be included in the next tagged desktop release.
+
+The Python core remains separately installable for scripting and terminal workflows. `gdnext gui` launches the Rust executable when it is available beside the CLI or on `PATH`.
 
 ### Importing practice history
 
@@ -253,7 +257,7 @@ The mod does not read or modify `CCGameManager.dat`, makes no network requests, 
 
 **Direct Geode Index package link — Windows, Geometry Dash 2.2091 / Geode 6.2.0:**
 
-\`https://github.com/D1spell-tech/gd-next/releases/download/gdnext-telemetry-v0.1.2/gdnext-telemetry-win-gd2091.geode\`
+`https://github.com/D1spell-tech/gd-next/releases/download/gdnext-telemetry-v0.1.2/gdnext-telemetry-win-gd2091.geode`
 
 Paste that direct URL into the Geode website's **Submit a new mod** form. Other platform/version combinations and their direct links are listed in [the Geode submission guide](docs/GEODE_SUBMISSION.md). The mod is not yet listed in the index. Keep all versioned files in GitHub Releases: the index downloads and checksums the files, so do not replace or delete an already submitted asset.
 

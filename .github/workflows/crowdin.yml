@@ -1,0 +1,57 @@
+name: Crowdin localization
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/i18n/en.json"
+      - "crowdin.yml"
+      - ".github/workflows/crowdin.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  synchronize:
+    name: Synchronize translations
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Crowdin credentials
+        id: credentials
+        shell: bash
+        env:
+          CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+        run: |
+          if [[ -n "$CROWDIN_PROJECT_ID" && -n "$CROWDIN_PERSONAL_TOKEN" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Crowdin secrets are not configured. Skipping translation synchronization."
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.credentials.outputs.configured == 'true'
+
+      - name: Upload source and existing translations, then download approved translations
+        if: steps.credentials.outputs.configured == 'true'
+        uses: crowdin/github-action@v3
+        with:
+          upload_sources: true
+          upload_translations: true
+          upload_language: ru
+          download_translations: true
+          skip_untranslated_strings: true
+          export_only_approved: true
+          localization_branch_name: l10n_crowdin_translations
+          create_pull_request: true
+          pull_request_title: "Update GD Next translations from Crowdin"
+          pull_request_body: "This pull request contains translations exported from the GD Next Crowdin project. Please review the generated locale files before merging."
+          pull_request_base_branch_name: main
+          commit_message: "chore(i18n): update Crowdin translations"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}

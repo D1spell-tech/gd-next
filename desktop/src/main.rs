@@ -10,6 +10,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::OnceLock;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -284,6 +285,48 @@ fn run_core_async(args: Vec<String>, kind: TaskKind, sender: Sender<WorkerEvent>
     });
 }
 
+fn tr(language: &str, key: &str) -> String {
+    static ENGLISH: OnceLock<Value> = OnceLock::new();
+    static RUSSIAN: OnceLock<Value> = OnceLock::new();
+    static SPANISH: OnceLock<Value> = OnceLock::new();
+    static FRENCH: OnceLock<Value> = OnceLock::new();
+    static GERMAN: OnceLock<Value> = OnceLock::new();
+    static JAPANESE: OnceLock<Value> = OnceLock::new();
+    static KOREAN: OnceLock<Value> = OnceLock::new();
+    static POLISH: OnceLock<Value> = OnceLock::new();
+    let dictionary = match language {
+        "ru" => RUSSIAN.get_or_init(|| serde_json::from_str(include_str!("../i18n/ru.json")).unwrap_or(Value::Null)),
+        "es" => SPANISH.get_or_init(|| serde_json::from_str(include_str!("../i18n/es.json")).unwrap_or(Value::Null)),
+        "fr" => FRENCH.get_or_init(|| serde_json::from_str(include_str!("../i18n/fr.json")).unwrap_or(Value::Null)),
+        "de" => GERMAN.get_or_init(|| serde_json::from_str(include_str!("../i18n/de.json")).unwrap_or(Value::Null)),
+        "ja" => JAPANESE.get_or_init(|| serde_json::from_str(include_str!("../i18n/ja.json")).unwrap_or(Value::Null)),
+        "ko" => KOREAN.get_or_init(|| serde_json::from_str(include_str!("../i18n/ko.json")).unwrap_or(Value::Null)),
+        "pl" => POLISH.get_or_init(|| serde_json::from_str(include_str!("../i18n/pl.json")).unwrap_or(Value::Null)),
+        _ => ENGLISH.get_or_init(|| serde_json::from_str(include_str!("../i18n/en.json")).unwrap_or(Value::Null)),
+    };
+    dictionary.get(key).and_then(Value::as_str).unwrap_or(key).to_owned()
+}
+
+fn tr_format(language: &str, key: &str, values: &[String]) -> String {
+    let mut translated = tr(language, key);
+    for value in values {
+        if let Some(position) = translated.find("{}") {
+            translated.replace_range(position..position + 2, value);
+        }
+    }
+    translated
+}
+
+fn accent_color(name: &str) -> egui::Color32 {
+    match name {
+        "purple" => egui::Color32::from_rgb(157, 111, 240),
+        "green" => egui::Color32::from_rgb(66, 176, 120),
+        "orange" => egui::Color32::from_rgb(232, 145, 62),
+        "rose" => egui::Color32::from_rgb(224, 105, 142),
+        _ => egui::Color32::from_rgb(75, 145, 235),
+    }
+}
+
 fn read_ui_settings(data_dir: &Path) -> Value {
     fs::read_to_string(data_dir.join("ui-settings.json"))
         .ok()
@@ -296,6 +339,10 @@ fn write_ui_settings(
     save_path: &str,
     limit: usize,
     debug_logging: bool,
+    language: &str,
+    theme: &str,
+    accent: &str,
+    compact_layout: bool,
 ) -> Result<(), String> {
     fs::create_dir_all(data_dir)
         .map_err(|error| format!("Could not create the local data directory: {error}"))?;
@@ -303,6 +350,10 @@ fn write_ui_settings(
         "save_path": save_path,
         "limit": limit,
         "debug_logging": debug_logging,
+        "language": language,
+        "theme": theme,
+        "accent": accent,
+        "compact_layout": compact_layout,
     });
     let serialized = serde_json::to_string_pretty(&value)
         .map_err(|error| format!("Could not serialize UI settings: {error}"))?;
@@ -523,6 +574,10 @@ struct GdNextApp {
     data_dir: PathBuf,
     limit: usize,
     debug_logging: bool,
+    language: String,
+    theme: String,
+    accent: String,
+    compact_layout: bool,
     report: Option<Value>,
     audit: Option<Value>,
     catalog_entries: Vec<CatalogEntry>,
@@ -597,6 +652,29 @@ impl GdNextApp {
             .get("debug_logging")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let language = stored
+            .get("language")
+            .and_then(Value::as_str)
+            .filter(|value| ["en", "ru", "es", "fr", "de", "ja", "ko", "pl"].contains(value))
+            .unwrap_or("en")
+            .to_owned();
+        let theme = stored
+            .get("theme")
+            .and_then(Value::as_str)
+            .filter(|value| *value == "dark" || *value == "light")
+            .unwrap_or("dark")
+            .to_owned();
+        let accent = stored
+            .get("accent")
+            .and_then(Value::as_str)
+            .filter(|value| ["blue", "purple", "green", "orange", "rose"].contains(value))
+            .unwrap_or("blue")
+            .to_owned();
+        let compact_layout = stored
+            .get("compact_layout")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let initial_status = tr(&language, "Select a Geometry Dash save file to inspect your profile.");
 
         let mut app = Self {
             page: Page::Overview,
@@ -604,6 +682,10 @@ impl GdNextApp {
             data_dir,
             limit,
             debug_logging,
+            language,
+            theme,
+            accent,
+            compact_layout,
             report: None,
             audit: None,
             catalog_entries: Vec::new(),
@@ -637,7 +719,7 @@ impl GdNextApp {
             verify_max_age_days: 14,
             refresh_analysis_after_feedback: false,
             refresh_analysis_after_telemetry: false,
-            status: "Select a Geometry Dash save file to inspect your profile.".to_owned(),
+            status: initial_status,
             last_error: String::new(),
             activity: VecDeque::new(),
             busy: false,
@@ -645,10 +727,33 @@ impl GdNextApp {
         };
 
         app.catalog_entries = load_catalog_entries(&app.data_dir);
-        if !app.save_path.trim().is_empty() {
+        if !app.data_dir.join("main-list.json").is_file() {
+            app.set_status(tr(&app.language, "The level catalog is missing. Downloading it now…"));
+            app.start_sync_catalog(context.egui_ctx.clone());
+        } else if !app.save_path.trim().is_empty() {
             app.start_analysis(context.egui_ctx.clone());
         }
         app
+    }
+
+    fn apply_customization(&self, context: &egui::Context) {
+        let mut style = (*context.style()).clone();
+        style.visuals = if self.theme == "light" {
+            egui::Visuals::light()
+        } else {
+            egui::Visuals::dark()
+        };
+        let accent = accent_color(&self.accent);
+        style.visuals.selection.bg_fill = accent;
+        style.visuals.hyperlink_color = accent;
+        style.visuals.widgets.active.bg_fill = accent;
+        style.visuals.widgets.hovered.bg_fill = accent.linear_multiply(0.35);
+        style.spacing.item_spacing = if self.compact_layout {
+            egui::vec2(6.0, 4.0)
+        } else {
+            egui::vec2(8.0, 8.0)
+        };
+        context.set_style(style);
     }
 
     fn save_settings(&mut self) {
@@ -657,6 +762,10 @@ impl GdNextApp {
             &self.save_path,
             self.limit,
             self.debug_logging,
+            &self.language,
+            &self.theme,
+            &self.accent,
+            self.compact_layout,
         ) {
             self.last_error = error.clone();
             self.set_status(error);
@@ -678,19 +787,19 @@ impl GdNextApp {
         }
     }
 
-    fn start_command(
+    fn start_command<S: AsRef<str>>(
         &mut self,
         kind: TaskKind,
         args: Vec<String>,
-        status: &str,
+        status: S,
         context: egui::Context,
     ) {
         if self.busy {
-            self.set_status("Another task is already running.".to_owned());
+            self.set_status(tr(&self.language, "Another task is already running."));
             return;
         }
         self.busy = true;
-        self.set_status(status.to_owned());
+        self.set_status(status.as_ref().to_owned());
         self.log_debug(&format!("START {}.", kind.label()));
         let (sender, receiver) = mpsc::channel();
         self.worker = Some(receiver);
@@ -699,8 +808,13 @@ impl GdNextApp {
     }
 
     fn start_analysis(&mut self, context: egui::Context) {
+        if !self.data_dir.join("main-list.json").is_file() {
+            self.set_status(tr(&self.language, "The level catalog is missing. Downloading it now…"));
+            self.start_sync_catalog(context);
+            return;
+        }
         if self.save_path.trim().is_empty() {
-            self.set_status("Choose a Geometry Dash CCGameManager.dat file first.".to_owned());
+            self.set_status(tr(&self.language, "Choose a Geometry Dash CCGameManager.dat file first."));
             return;
         }
         self.save_settings();
@@ -715,7 +829,7 @@ impl GdNextApp {
                 "--limit".to_owned(),
                 self.limit.to_string(),
             ],
-            "Analyzing the local player profile…",
+            tr(&self.language, "Analyzing the local player profile…"),
             context,
         );
     }
@@ -735,7 +849,7 @@ impl GdNextApp {
         self.start_command(
             TaskKind::VerifyCache,
             args,
-            "Auditing GDDP/GDDL cache coverage…",
+            tr(&self.language, "Auditing GDDP/GDDL cache coverage…"),
             context,
         );
     }
@@ -748,14 +862,14 @@ impl GdNextApp {
                 "--data-dir".to_owned(),
                 self.data_dir.to_string_lossy().into_owned(),
             ],
-            "Downloading the public GDDP catalog…",
+            tr(&self.language, "Downloading the public GDDP catalog…"),
             context,
         );
     }
 
     fn start_sync_gddl(&mut self, context: egui::Context) {
         if self.sync_include_completed && self.save_path.trim().is_empty() {
-            self.set_status("Select a save file before synchronizing completed levels.".to_owned());
+            self.set_status(tr(&self.language, "Select a save file before synchronizing completed levels."));
             return;
         }
         let mut args = vec![
@@ -792,7 +906,7 @@ impl GdNextApp {
         self.start_command(
             TaskKind::SyncGddl,
             args,
-            "Synchronizing GDDL ratings and skill tags…",
+            tr(&self.language, "Synchronizing GDDL ratings and skill tags…"),
             context,
         );
     }
@@ -810,14 +924,14 @@ impl GdNextApp {
         self.start_command(
             TaskKind::FeedbackList,
             args,
-            "Loading local feedback records…",
+            tr(&self.language, "Loading local feedback records…"),
             context,
         );
     }
 
     fn start_feedback_show(&mut self, context: egui::Context) {
         let Ok(level_id) = self.feedback_id.trim().parse::<i64>() else {
-            self.set_status("Enter a positive numeric level ID first.".to_owned());
+            self.set_status(tr(&self.language, "Enter a positive numeric level ID first."));
             return;
         };
         let args = vec![
@@ -838,11 +952,11 @@ impl GdNextApp {
 
     fn start_feedback_mutation(&mut self, context: egui::Context) {
         let Ok(level_id) = self.feedback_id.trim().parse::<i64>() else {
-            self.set_status("Enter a positive numeric level ID first.".to_owned());
+            self.set_status(tr(&self.language, "Enter a positive numeric level ID first."));
             return;
         };
         if level_id <= 0 {
-            self.set_status("Level ID must be positive.".to_owned());
+            self.set_status(tr(&self.language, "Level ID must be positive."));
             return;
         }
 
@@ -884,7 +998,7 @@ impl GdNextApp {
             changed = true;
         }
         if !changed {
-            self.set_status("Choose at least one feedback field to update.".to_owned());
+            self.set_status(tr(&self.language, "Choose at least one feedback field to update."));
             return;
         }
 
@@ -899,7 +1013,7 @@ impl GdNextApp {
 
     fn start_feedback_clear(&mut self, context: egui::Context) {
         let Ok(level_id) = self.feedback_id.trim().parse::<i64>() else {
-            self.set_status("Enter a positive numeric level ID first.".to_owned());
+            self.set_status(tr(&self.language, "Enter a positive numeric level ID first."));
             return;
         };
         self.refresh_analysis_after_feedback = true;
@@ -932,7 +1046,7 @@ impl GdNextApp {
                     "--data-dir".to_owned(),
                     self.data_dir.to_string_lossy().into_owned(),
                 ],
-                "Importing local attempt history…",
+                tr(&self.language, "Importing local attempt history…"),
                 context,
             );
         }
@@ -955,7 +1069,7 @@ impl GdNextApp {
         self.start_command(
             TaskKind::TelemetrySummary,
             args,
-            "Reading local attempt history and training patterns…",
+            tr(&self.language, "Reading local attempt history and training patterns…"),
             context,
         );
     }
@@ -992,7 +1106,7 @@ impl GdNextApp {
                         match serde_json::from_str::<Value>(&output.stdout) {
                             Ok(report) => {
                                 self.report = Some(report);
-                                self.set_status("Profile analysis completed.".to_owned());
+                                self.set_status(tr(&self.language, "Profile analysis completed."));
                             }
                             Err(error) => {
                                 let message = format!("Could not decode analysis JSON: {error}");
@@ -1006,7 +1120,7 @@ impl GdNextApp {
                         match serde_json::from_str::<Value>(&output.stdout) {
                             Ok(audit) => {
                                 self.audit = Some(audit);
-                                self.set_status("Cache verification completed.".to_owned());
+                                self.set_status(tr(&self.language, "Cache verification completed."));
                             }
                             Err(error) => {
                                 let message = format!("Could not decode cache audit JSON: {error}");
@@ -1018,14 +1132,17 @@ impl GdNextApp {
                     TaskKind::SyncCatalog => {
                         self.catalog_entries = load_catalog_entries(&self.data_dir);
                         self.set_status(if output.stderr.trim().is_empty() {
-                            "GDDP catalog downloaded and cached.".to_owned()
+                            tr(&self.language, "GDDP catalog downloaded and cached.")
                         } else {
-                            format!("GDDP catalog sync finished. {}", output.stderr.trim())
+                            tr(&self.language, "GDDP catalog sync finished. {}").replace("{}", output.stderr.trim())
                         });
+                        if !self.save_path.trim().is_empty() {
+                            self.start_analysis(context.clone());
+                        }
                     }
                     TaskKind::SyncGddl => {
                         self.catalog_entries = load_catalog_entries(&self.data_dir);
-                        self.set_status("GDDL ratings and skill tags synchronized.".to_owned());
+                        self.set_status(tr(&self.language, "GDDL ratings and skill tags synchronized."));
                         self.start_analysis(context.clone());
                     }
                     TaskKind::FeedbackList => {
@@ -1037,10 +1154,7 @@ impl GdNextApp {
                                     .cloned()
                                     .unwrap_or_default();
                                 self.feedback_loaded = true;
-                                self.set_status(format!(
-                                    "Loaded {} local feedback records.",
-                                    self.feedback_records.len()
-                                ));
+                                self.set_status(tr_format(&self.language, "Loaded {} local feedback records.", &[self.feedback_records.len().to_string()]));
                                 if self.refresh_analysis_after_feedback {
                                     self.refresh_analysis_after_feedback = false;
                                     self.start_analysis(context.clone());
@@ -1058,9 +1172,9 @@ impl GdNextApp {
                             Ok(payload) => {
                                 if let Some(record) = payload.get("record").filter(|item| !item.is_null()) {
                                     self.populate_feedback_form(record);
-                                    self.set_status("Loaded the saved feedback for this level.".to_owned());
+                                    self.set_status(tr(&self.language, "Loaded the saved feedback for this level."));
                                 } else {
-                                    self.set_status("No feedback is stored for this level yet.".to_owned());
+                                    self.set_status(tr(&self.language, "No feedback is stored for this level yet."));
                                 }
                             }
                             Err(error) => {
@@ -1072,12 +1186,12 @@ impl GdNextApp {
                     }
                     TaskKind::FeedbackMutation => {
                         self.feedback_loaded = false;
-                        self.set_status("Feedback updated locally.".to_owned());
+                        self.set_status(tr(&self.language, "Feedback updated locally."));
                         self.start_feedback_list(context.clone());
                     }
                     TaskKind::TelemetryImport => {
                         self.telemetry_loaded = false;
-                        self.set_status("Attempt history imported into the local database.".to_owned());
+                        self.set_status(tr(&self.language, "Attempt history imported into the local database."));
                         self.start_telemetry_summary(context.clone());
                     }
                     TaskKind::TelemetrySummary => {
@@ -1085,7 +1199,7 @@ impl GdNextApp {
                             Ok(payload) => {
                                 self.telemetry = Some(payload);
                                 self.telemetry_loaded = true;
-                                self.set_status("Practice telemetry summary refreshed.".to_owned());
+                                self.set_status(tr(&self.language, "Practice telemetry summary refreshed."));
                                 if self.refresh_analysis_after_telemetry {
                                     self.refresh_analysis_after_telemetry = false;
                                     self.start_analysis(context.clone());
@@ -1206,28 +1320,39 @@ impl GdNextApp {
     }
 
     fn draw_overview(&mut self, ui: &mut egui::Ui, context: &egui::Context) {
-        ui.heading("Player overview");
-        ui.label("Your save is read locally. Public level metadata is cached separately.");
+        ui.heading(tr(&self.language, "Player overview"));
+        ui.label(tr(&self.language, "Your save is read locally. Public level metadata is cached separately."));
         ui.add_space(8.0);
+        if !self.data_dir.join("main-list.json").is_file() {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.heading(tr(&self.language, "First-time setup"));
+                ui.label(tr(&self.language, "The level catalog has not been downloaded yet. GD Next downloads it automatically on first launch."));
+                ui.label(tr(&self.language, "Catalog download starts automatically if this is your first launch."));
+                if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Download catalog now"))).clicked() {
+                    self.start_sync_catalog(context.clone());
+                }
+            });
+            ui.add_space(10.0);
+        }
 
         ui.horizontal(|ui| {
-            if ui.button("Choose save file…").clicked() {
+            if ui.button(tr(&self.language, "Choose save file…")).clicked() {
                 self.choose_save(context.clone());
             }
-            if ui.add_enabled(!self.busy && !self.save_path.is_empty(), egui::Button::new("Analyze profile")).clicked() {
+            if ui.add_enabled(!self.busy && !self.save_path.is_empty(), egui::Button::new(tr(&self.language, "Analyze profile"))).clicked() {
                 self.start_analysis(context.clone());
             }
-            if ui.add_enabled(!self.busy, egui::Button::new("Verify cache")).clicked() {
+            if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Verify cache"))).clicked() {
                 self.start_verify_cache(context.clone());
             }
         });
         if !self.save_path.is_empty() {
-            ui.small(format!("Save file: {}", self.save_path));
+            ui.small(tr_format(&self.language, "Save file: {}", &[self.save_path.clone()]));
         }
 
         ui.add_space(14.0);
         let Some(report) = self.report.clone() else {
-            ui.label("No profile report is loaded yet. Choose your Geometry Dash CCGameManager.dat file.");
+            ui.label(tr(&self.language, "No profile report is loaded yet. Choose your Geometry Dash CCGameManager.dat file."));
             return;
         };
 
@@ -1236,7 +1361,7 @@ impl GdNextApp {
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty())
             .unwrap_or("Player");
-        ui.heading(format!("Welcome, {player}"));
+        ui.heading(tr(&self.language, "Welcome, {player}").replace("{player}", player));
 
         egui::Grid::new("overview-stats")
             .num_columns(2)
@@ -1283,14 +1408,14 @@ impl GdNextApp {
                             .unwrap_or_else(|| "Not enough data".to_owned()),
                     ),
                 ] {
-                    ui.strong(title);
+                    ui.strong(tr(&self.language, title));
                     ui.label(value);
                     ui.end_row();
                 }
             });
 
         ui.add_space(14.0);
-        ui.heading("Current recommendation model");
+        ui.heading(tr(&self.language, "Current recommendation model"));
         ui.label(
             report
                 .get("method")
@@ -1298,13 +1423,13 @@ impl GdNextApp {
                 .unwrap_or("No recommendation method details are available.")
         );
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Open recommendations").clicked() {
+            if ui.button(tr(&self.language, "Open recommendations")).clicked() {
                 self.page = Page::Recommendations;
             }
-            if ui.button("Browse level catalog").clicked() {
+            if ui.button(tr(&self.language, "Browse level catalog")).clicked() {
                 self.page = Page::Catalog;
             }
-            if ui.button("View cache audit").clicked() {
+            if ui.button(tr(&self.language, "View cache audit")).clicked() {
                 self.page = Page::DataSync;
             }
         });
@@ -1312,13 +1437,12 @@ impl GdNextApp {
         if let Some(goals) = report.get("telemetry_training_goals").and_then(Value::as_array) {
             if !goals.is_empty() {
                 ui.add_space(10.0);
-                ui.heading("Practice themes");
+                ui.heading(tr(&self.language, "Practice themes"));
                 for goal in goals.iter().take(3) {
-                    ui.label(format!(
-                        "{} · {} supporting levels",
-                        goal.get("label").and_then(Value::as_str).unwrap_or("Training theme"),
+                    ui.label(tr_format(&self.language, "{} · {} supporting levels", &[
+                        goal.get("label").and_then(Value::as_str).unwrap_or("Training theme").to_owned(),
                         goal.get("supporting_levels").map(value_text).unwrap_or_default()
-                    ));
+                    ]));
                 }
             }
         }
@@ -1346,7 +1470,8 @@ impl GdNextApp {
                     ui.label(format!("ID {id}"));
                 });
             });
-            ui.label(format!("Tier: {tier} · Match confidence: {confidence}"));
+            ui.label(tr(&self.language, "Tier: {tier} · Match confidence: {confidence}")
+                .replace("{tier}", tier).replace("{confidence}", confidence));
             if !reason.is_empty() {
                 ui.label(reason);
             }
@@ -1357,25 +1482,25 @@ impl GdNextApp {
                     .collect::<Vec<_>>()
                     .join(", ");
                 if !labels.is_empty() {
-                    ui.small(format!("Skill tags: {labels}"));
+                    ui.small(tr(&self.language, "Skill tags: {labels}").replace("{labels}", &labels));
                 }
             }
 
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Copy ID").clicked() {
+                if ui.button(tr(&self.language, "Copy ID")).clicked() {
                     ui.ctx().copy_text(id.to_string());
                 }
-                ui.hyperlink_to("Open GDDL", format!("https://gdladder.com/level/{id}"));
-                if ui.add_enabled(!self.busy, egui::Button::new("Played")).clicked() {
+                ui.hyperlink_to(tr(&self.language, "Open GDDL"), format!("https://gdladder.com/level/{id}"));
+                if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Played"))).clicked() {
                     self.quick_feedback(id, "--status", "played", context.clone());
                 }
-                if ui.add_enabled(!self.busy, egui::Button::new("Completed")).clicked() {
+                if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Completed"))).clicked() {
                     self.quick_feedback(id, "--status", "completed", context.clone());
                 }
-                if ui.add_enabled(!self.busy, egui::Button::new("Like")).clicked() {
+                if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Like"))).clicked() {
                     self.quick_feedback(id, "--preference", "liked", context.clone());
                 }
-                if ui.add_enabled(!self.busy, egui::Button::new("Dislike")).clicked() {
+                if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Dislike"))).clicked() {
                     self.quick_feedback(id, "--preference", "disliked", context.clone());
                 }
             });
@@ -1383,15 +1508,15 @@ impl GdNextApp {
     }
 
     fn draw_recommendations(&mut self, ui: &mut egui::Ui, context: &egui::Context) {
-        ui.heading("Recommended next levels");
+        ui.heading(tr(&self.language, "Recommended next levels"));
         let Some(report) = self.report.clone() else {
-            ui.label("Analyze a save file first.");
+            ui.label(tr(&self.language, "Analyze a save file first."));
             return;
         };
 
         ui.horizontal_wrapped(|ui| {
             for lane in ["All", "Finish First", "Comfort", "Stretch", "Reach"] {
-                if ui.selectable_label(self.recommendation_lane == lane, lane).clicked() {
+                if ui.selectable_label(self.recommendation_lane == lane, tr(&self.language, lane)).clicked() {
                     self.recommendation_lane = lane.to_owned();
                 }
             }
@@ -1411,14 +1536,14 @@ impl GdNextApp {
                     continue;
                 }
                 ui.add_space(8.0);
-                ui.heading(title);
+                ui.heading(tr(&self.language, title));
                 let items = recommendations
                     .get(key)
                     .and_then(Value::as_array)
                     .cloned()
                     .unwrap_or_default();
                 if items.is_empty() {
-                    ui.label("No candidate levels are available in this lane yet.");
+                    ui.label(tr(&self.language, "No candidate levels are available in this lane yet."));
                     continue;
                 }
                 for item in items {
@@ -1436,24 +1561,24 @@ impl GdNextApp {
                     if let Some(rating) = item.rating {
                         ui.label(format!("GDDL {rating:.1}"));
                     } else {
-                        ui.label("Not rated");
+                        ui.label(tr(&self.language, "Not rated"));
                     }
-                    ui.label(format!("ID {}", item.id));
+                    ui.label(tr_format(&self.language, "ID {}", &[item.id.to_string()]));
                 });
             });
-            ui.small(format!("{} · {} · {}", item.source, item.tier, if item.available { "Available" } else { "Not found on GDDL" }));
+            ui.small(tr_format(&self.language, "{} · {} · {}", &[item.source.clone(), item.tier.clone(), if item.available { tr(&self.language, "Available") } else { tr(&self.language, "Not found on GDDL") }]));
             if !item.tags.is_empty() {
-                ui.small(format!("Tags: {}", item.tags.join(", ")));
+                ui.small(tr(&self.language, "Tags: {}").replace("{}", &item.tags.join(", ")));
             }
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Copy ID").clicked() {
+                if ui.button(tr(&self.language, "Copy ID")).clicked() {
                     ui.ctx().copy_text(item.id.to_string());
                 }
-                ui.hyperlink_to("GDDL page", format!("https://gdladder.com/level/{}", item.id));
-                if ui.add_enabled(!self.busy, egui::Button::new("Mark played")).clicked() {
+                ui.hyperlink_to(tr(&self.language, "GDDL page"), format!("https://gdladder.com/level/{}", item.id));
+                if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Mark played"))).clicked() {
                     self.quick_feedback(item.id, "--status", "played", context.clone());
                 }
-                if ui.add_enabled(!self.busy, egui::Button::new("Mark completed")).clicked() {
+                if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Mark completed"))).clicked() {
                     self.quick_feedback(item.id, "--status", "completed", context.clone());
                 }
             });
@@ -1461,12 +1586,12 @@ impl GdNextApp {
     }
 
     fn draw_catalog(&mut self, ui: &mut egui::Ui, context: &egui::Context) {
-        ui.heading("Local level catalog");
-        ui.label("Searches the synchronized GDDP/GDDL cache. This page does not make network requests by itself.");
+        ui.heading(tr(&self.language, "Local level catalog"));
+        ui.label(tr(&self.language, "Searches the synchronized GDDP/GDDL cache. This page does not make network requests by itself."));
         ui.horizontal(|ui| {
-            ui.label("Search");
+            ui.label(tr(&self.language, "Search"));
             ui.add(egui::TextEdit::singleline(&mut self.catalog_query).desired_width(240.0));
-            if ui.button("Reload cache").clicked() {
+            if ui.button(tr(&self.language, "Reload cache")).clicked() {
                 self.catalog_entries = load_catalog_entries(&self.data_dir);
             }
         });
@@ -1478,22 +1603,22 @@ impl GdNextApp {
             values
         };
         ui.horizontal(|ui| {
-            egui::ComboBox::from_label("Source")
-                .selected_text(&self.catalog_source_filter)
+            egui::ComboBox::from_label(tr(&self.language, "Source"))
+                .selected_text(if self.catalog_source_filter == "All sources" { tr(&self.language, "All sources") } else { self.catalog_source_filter.clone() })
                 .show_ui(ui, |ui| {
                     for choice in ["All sources", "GDDP", "Discovery"] {
-                        ui.selectable_value(&mut self.catalog_source_filter, choice.to_owned(), choice);
+                        ui.selectable_value(&mut self.catalog_source_filter, choice.to_owned(), tr(&self.language, choice));
                     }
                 });
-            egui::ComboBox::from_label("Tier")
-                .selected_text(&self.catalog_tier_filter)
+            egui::ComboBox::from_label(tr(&self.language, "Tier"))
+                .selected_text(if self.catalog_tier_filter == "All tiers" { tr(&self.language, "All tiers") } else { self.catalog_tier_filter.clone() })
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.catalog_tier_filter, "All tiers".to_owned(), "All tiers");
+                    ui.selectable_value(&mut self.catalog_tier_filter, "All tiers".to_owned(), tr(&self.language, "All tiers"));
                     for tier in &tiers {
                         ui.selectable_value(&mut self.catalog_tier_filter, tier.clone(), tier);
                     }
                 });
-            ui.label(format!("{} cached candidates", self.catalog_entries.len()));
+            ui.label(tr_format(&self.language, "{} cached candidates", &[self.catalog_entries.len().to_string()]));
         });
 
         let query = self.catalog_query.to_lowercase();
@@ -1506,7 +1631,7 @@ impl GdNextApp {
             .collect::<Vec<_>>();
 
         ui.add_space(6.0);
-        ui.label(format!("Showing {} results (maximum {}).", filtered.len(), self.catalog_visible_limit));
+        ui.label(tr_format(&self.language, "Showing {} results (maximum {}).", &[filtered.len().to_string(), self.catalog_visible_limit.to_string()]));
         egui::ScrollArea::vertical().show(ui, |ui| {
             for item in &filtered {
                 self.draw_catalog_entry(ui, item, context);
@@ -1515,78 +1640,78 @@ impl GdNextApp {
     }
 
     fn draw_feedback(&mut self, ui: &mut egui::Ui, context: &egui::Context) {
-        ui.heading("Player feedback");
-        ui.label("Feedback is stored locally in feedback.sqlite3 and affects recommendations without editing the Geometry Dash save.");
+        ui.heading(tr(&self.language, "Player feedback"));
+        ui.label(tr(&self.language, "Feedback is stored locally in feedback.sqlite3 and affects recommendations without editing the Geometry Dash save."));
         if !self.feedback_loaded && !self.busy {
             self.start_feedback_list(context.clone());
         }
 
         ui.horizontal_wrapped(|ui| {
-            ui.label("Find by level ID");
+            ui.label(tr(&self.language, "Find by level ID"));
             ui.add(egui::TextEdit::singleline(&mut self.feedback_id).desired_width(120.0));
-            if ui.add_enabled(!self.busy, egui::Button::new("Load")).clicked() {
+            if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Load"))).clicked() {
                 self.start_feedback_show(context.clone());
             }
-            if ui.add_enabled(!self.busy, egui::Button::new("Refresh list")).clicked() {
+            if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Refresh list"))).clicked() {
                 self.start_feedback_list(context.clone());
             }
         });
 
         ui.separator();
-        ui.heading("Edit record");
+        ui.heading(tr(&self.language, "Edit record"));
         ui.horizontal_wrapped(|ui| {
-            egui::ComboBox::from_label("Status")
+            egui::ComboBox::from_label(tr(&self.language, "Status"))
                 .selected_text(&self.feedback_status)
                 .show_ui(ui, |ui| {
                     for item in ["unchanged", "played", "completed", "clear"] {
-                        ui.selectable_value(&mut self.feedback_status, item.to_owned(), item);
+                        ui.selectable_value(&mut self.feedback_status, item.to_owned(), tr(&self.language, item));
                     }
                 });
-            egui::ComboBox::from_label("Difficulty")
+            egui::ComboBox::from_label(tr(&self.language, "Difficulty"))
                 .selected_text(&self.feedback_difficulty)
                 .show_ui(ui, |ui| {
                     for item in ["unchanged", "too-easy", "about-right", "too-hard", "clear"] {
-                        ui.selectable_value(&mut self.feedback_difficulty, item.to_owned(), item);
+                        ui.selectable_value(&mut self.feedback_difficulty, item.to_owned(), tr(&self.language, item));
                     }
                 });
-            egui::ComboBox::from_label("Preference")
+            egui::ComboBox::from_label(tr(&self.language, "Preference"))
                 .selected_text(&self.feedback_preference)
                 .show_ui(ui, |ui| {
                     for item in ["unchanged", "liked", "disliked", "clear"] {
-                        ui.selectable_value(&mut self.feedback_preference, item.to_owned(), item);
+                        ui.selectable_value(&mut self.feedback_preference, item.to_owned(), tr(&self.language, item));
                     }
                 });
         });
 
         ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut self.feedback_adjustment_enabled, "Set rank adjustment");
+            ui.checkbox(&mut self.feedback_adjustment_enabled, tr(&self.language, "Set rank adjustment"));
             ui.add_enabled(
                 self.feedback_adjustment_enabled,
-                egui::Slider::new(&mut self.feedback_adjustment, -25..=25).text("Adjustment")
+                egui::Slider::new(&mut self.feedback_adjustment, -25..=25).text(tr(&self.language, "Adjustment"))
             );
         });
         ui.horizontal(|ui| {
-            ui.checkbox(&mut self.feedback_note_changed, "Update note");
-            ui.checkbox(&mut self.feedback_clear_note, "Clear note");
+            ui.checkbox(&mut self.feedback_note_changed, tr(&self.language, "Update note"));
+            ui.checkbox(&mut self.feedback_clear_note, tr(&self.language, "Clear note"));
         });
         ui.add_enabled(
             self.feedback_note_changed && !self.feedback_clear_note,
-            egui::TextEdit::multiline(&mut self.feedback_note).desired_rows(2).hint_text("Private note (up to 500 characters)"),
+            egui::TextEdit::multiline(&mut self.feedback_note).desired_rows(2).hint_text(tr(&self.language, "Private note (up to 500 characters)")),
         );
 
         ui.horizontal_wrapped(|ui| {
-            if ui.add_enabled(!self.busy, egui::Button::new("Save feedback")).clicked() {
+            if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Save feedback"))).clicked() {
                 self.start_feedback_mutation(context.clone());
             }
-            if ui.add_enabled(!self.busy, egui::Button::new("Clear all feedback for this ID")).clicked() {
+            if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Clear all feedback for this ID"))).clicked() {
                 self.start_feedback_clear(context.clone());
             }
         });
 
         ui.separator();
-        ui.heading("Saved records");
+        ui.heading(tr(&self.language, "Saved records"));
         ui.horizontal(|ui| {
-            ui.label("Search feedback");
+            ui.label(tr(&self.language, "Search feedback"));
             ui.add(egui::TextEdit::singleline(&mut self.feedback_search).desired_width(220.0));
         });
         let query = self.feedback_search.to_lowercase();
@@ -1594,13 +1719,12 @@ impl GdNextApp {
         egui::ScrollArea::vertical().show(ui, |ui| {
             for record in records.iter() {
                 let id = record.get("level_id").map(value_text).unwrap_or_default();
-                let label = format!(
-                    "ID {} · {} · {} · {}",
+                let label = tr_format(&self.language, "ID {} · {} · {} · {}", &[
                     id,
-                    record.get("status").and_then(Value::as_str).unwrap_or("—"),
-                    record.get("difficulty").and_then(Value::as_str).unwrap_or("—"),
-                    record.get("preference").and_then(Value::as_str).unwrap_or("—")
-                );
+                    tr(&self.language, record.get("status").and_then(Value::as_str).unwrap_or("—")),
+                    tr(&self.language, record.get("difficulty").and_then(Value::as_str).unwrap_or("—")),
+                    tr(&self.language, record.get("preference").and_then(Value::as_str).unwrap_or("—"))
+                ]);
                 if !query.is_empty() && !label.to_lowercase().contains(&query) {
                     continue;
                 }
@@ -1615,16 +1739,16 @@ impl GdNextApp {
     }
 
     fn draw_practice(&mut self, ui: &mut egui::Ui, context: &egui::Context) {
-        ui.heading("Practice history and attempt telemetry");
-        ui.label("Import a local Practice Coach / Geode saved.json export. The source file is read only.");
+        ui.heading(tr(&self.language, "Practice history and attempt telemetry"));
+        ui.label(tr(&self.language, "Import a local Practice Coach / Geode saved.json export. The source file is read only."));
         ui.horizontal_wrapped(|ui| {
-            if ui.add_enabled(!self.busy, egui::Button::new("Import saved.json…")).clicked() {
+            if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Import saved.json…"))).clicked() {
                 self.start_telemetry_import(context.clone());
             }
-            if ui.add_enabled(!self.busy, egui::Button::new("Refresh summary")).clicked() {
+            if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Refresh summary"))).clicked() {
                 self.start_telemetry_summary(context.clone());
             }
-            ui.label("Filter level ID");
+            ui.label(tr(&self.language, "Filter level ID"));
             ui.add(egui::TextEdit::singleline(&mut self.telemetry_level_filter).desired_width(110.0));
         });
         if !self.telemetry_loaded && !self.busy {
@@ -1632,7 +1756,7 @@ impl GdNextApp {
         }
 
         let Some(payload) = self.telemetry.clone() else {
-            ui.label("No telemetry summary has been loaded yet.");
+            ui.label(tr(&self.language, "No telemetry summary has been loaded yet."));
             return;
         };
         let summary = payload.get("summary").cloned().unwrap_or(Value::Null);
@@ -1657,26 +1781,24 @@ impl GdNextApp {
 
         let consistency = payload.get("consistency").cloned().unwrap_or(Value::Null);
         ui.add_space(12.0);
-        ui.heading("Normal-mode repeatability");
-        ui.label(format!(
-            "{} eligible levels · median {} / 100 · median reach {}%",
+        ui.heading(tr(&self.language, "Normal-mode repeatability"));
+        ui.label(tr_format(&self.language, "{} eligible levels · median {} / 100 · median reach {}%", &[
             consistency.get("eligible_levels").map(value_text).unwrap_or_else(|| "0".to_owned()),
             consistency.get("median_consistency_score").map(value_text).unwrap_or_else(|| "—".to_owned()),
             consistency.get("median_reach_percent").map(value_text).unwrap_or_else(|| "—".to_owned())
-        ));
-        ui.small("This describes consistency of recent normal full-run attempts. It is not a skill score or a completion probability.");
+        ]));
+        ui.small(tr(&self.language, "This describes consistency of recent normal full-run attempts. It is not a skill score or a completion probability."));
 
         if let Some(goals) = payload.get("training_goals").and_then(Value::as_array) {
             ui.add_space(10.0);
-            ui.heading("Cross-level training themes");
+            ui.heading(tr(&self.language, "Cross-level training themes"));
             for goal in goals {
-                ui.label(format!(
-                    "{} · {} levels · {} deaths / {} reaches",
-                    goal.get("label").and_then(Value::as_str).unwrap_or("Theme"),
+                ui.label(tr_format(&self.language, "{} · {} levels · {} deaths / {} reaches", &[
+                    goal.get("label").and_then(Value::as_str).unwrap_or("Theme").to_owned(),
                     goal.get("supporting_levels").map(value_text).unwrap_or_default(),
                     goal.get("deaths").map(value_text).unwrap_or_default(),
                     goal.get("reaches").map(value_text).unwrap_or_default()
-                ));
+                ]));
                 if let Some(interp) = goal.get("interpretation").and_then(Value::as_str) {
                     ui.small(interp);
                 }
@@ -1684,29 +1806,27 @@ impl GdNextApp {
         }
 
         ui.add_space(12.0);
-        ui.heading("Levels");
+        ui.heading(tr(&self.language, "Levels"));
         if let Some(levels) = payload.get("levels").and_then(Value::as_array) {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for record in levels {
                     let id = record.get("level_id").map(value_text).unwrap_or_default();
                     let name = record.get("name").and_then(Value::as_str).unwrap_or("Unknown level");
                     ui.collapsing(format!("{name} [{id}]"), |ui| {
-                        ui.label(format!(
-                            "{} attempts · {} deaths · {} completions · best {}%",
+                        ui.label(tr_format(&self.language, "{} attempts · {} deaths · {} completions · best {}%", &[
                             record.get("total_attempts").map(value_text).unwrap_or_default(),
                             record.get("deaths").map(value_text).unwrap_or_default(),
                             record.get("normal_completions").map(value_text).unwrap_or_default(),
                             record.get("best_percent").map(value_text).unwrap_or_default()
-                        ));
+                        ]));
                         if let Some(hotspots) = record.get("normal_hotspots").and_then(Value::as_array) {
                             for hotspot in hotspots {
-                                ui.label(format!(
-                                    "Normal hotspot {}–{}%: {} deaths / {} reaches",
+                                ui.label(tr_format(&self.language, "Normal hotspot {}–{}%: {} deaths / {} reaches", &[
                                     hotspot.get("start_percent").map(value_text).unwrap_or_default(),
                                     hotspot.get("end_percent").map(value_text).unwrap_or_default(),
                                     hotspot.get("deaths").map(value_text).unwrap_or_default(),
                                     hotspot.get("reached").map(value_text).unwrap_or_default()
-                                ));
+                                ]));
                             }
                         }
                     });
@@ -1716,54 +1836,54 @@ impl GdNextApp {
     }
 
     fn draw_data_sync(&mut self, ui: &mut egui::Ui, context: &egui::Context) {
-        ui.heading("Catalog synchronization and cache audit");
-        ui.label("All network calls retrieve public level metadata. The player save is read only; completed level IDs are sent only when you explicitly enable that option.");
+        ui.heading(tr(&self.language, "Catalog synchronization and cache audit"));
+        ui.label(tr(&self.language, "All network calls retrieve public level metadata. The player save is read only; completed level IDs are sent only when you explicitly enable that option."));
         ui.horizontal_wrapped(|ui| {
-            if ui.add_enabled(!self.busy, egui::Button::new("Download / update GDDP catalog")).clicked() {
+            if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Download / update GDDP catalog"))).clicked() {
                 self.start_sync_catalog(context.clone());
             }
-            if ui.add_enabled(!self.busy, egui::Button::new("Synchronize GDDL")).clicked() {
+            if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Synchronize GDDL"))).clicked() {
                 self.start_sync_gddl(context.clone());
             }
         });
 
         ui.separator();
-        ui.heading("GDDL synchronization options");
+        ui.heading(tr(&self.language, "GDDL synchronization options"));
         ui.horizontal_wrapped(|ui| {
-            ui.label("Max records per run (blank = all pending)");
+            ui.label(tr(&self.language, "Max records per run (blank = all pending)"));
             ui.add(egui::TextEdit::singleline(&mut self.sync_limit).desired_width(90.0));
-            ui.add(egui::Slider::new(&mut self.sync_max_age_days, 0..=90).text("Cache age (days)"));
+            ui.add(egui::Slider::new(&mut self.sync_max_age_days, 0..=90).text(tr(&self.language, "Cache age (days)")));
         });
-        ui.checkbox(&mut self.sync_force, "Force refresh all cached entries");
-        ui.checkbox(&mut self.sync_include_completed, "Include completed levels from the selected save");
-        ui.checkbox(&mut self.sync_include_discovery, "Include public GDDL discovery candidates");
+        ui.checkbox(&mut self.sync_force, tr(&self.language, "Force refresh all cached entries"));
+        ui.checkbox(&mut self.sync_include_completed, tr(&self.language, "Include completed levels from the selected save"));
+        ui.checkbox(&mut self.sync_include_discovery, tr(&self.language, "Include public GDDL discovery candidates"));
         ui.horizontal(|ui| {
             ui.add_enabled(
                 self.sync_include_discovery,
-                egui::Slider::new(&mut self.sync_discovery_limit, 1..=2000).text("Discovery limit")
+                egui::Slider::new(&mut self.sync_discovery_limit, 1..=2000).text(tr(&self.language, "Discovery limit"))
             );
             ui.add_enabled(
                 self.sync_include_discovery,
-                egui::Checkbox::new(&mut self.sync_refresh_discovery, "Restart discovery search")
+                egui::Checkbox::new(&mut self.sync_refresh_discovery, tr(&self.language, "Restart discovery search"))
             );
         });
         if self.sync_include_completed && self.save_path.is_empty() {
-            ui.colored_label(egui::Color32::YELLOW, "Select a Geometry Dash save file before enabling completed-level synchronization.");
+            ui.colored_label(egui::Color32::YELLOW, tr(&self.language, "Select a Geometry Dash save file before enabling completed-level synchronization."));
         }
-        ui.small("The discovery option performs a public search; it does not read or upload your save file.");
+        ui.small(tr(&self.language, "The discovery option performs a public search; it does not read or upload your save file."));
 
         ui.separator();
-        ui.heading("Cache verification");
+        ui.heading(tr(&self.language, "Cache verification"));
         ui.horizontal(|ui| {
-            ui.add(egui::Slider::new(&mut self.verify_max_age_days, 0..=90).text("Freshness threshold (days)"));
-            if ui.add_enabled(!self.busy, egui::Button::new("Run verify-cache")).clicked() {
+            ui.add(egui::Slider::new(&mut self.verify_max_age_days, 0..=90).text(tr(&self.language, "Freshness threshold (days)")));
+            if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Run verify-cache"))).clicked() {
                 self.start_verify_cache(context.clone());
             }
         });
 
         if let Some(audit) = self.audit.clone() {
             ui.add_space(8.0);
-            ui.heading("Latest cache audit");
+            ui.heading(tr(&self.language, "Latest cache audit"));
             if let Some(gddp) = audit.get("gddp") {
                 egui::Grid::new("audit-gddp")
                     .num_columns(2)
@@ -1778,7 +1898,7 @@ impl GdNextApp {
                             ("Stale", "stale"),
                             ("Explicit GDDL 404s", "not_found"),
                         ] {
-                            ui.strong(label);
+                            ui.strong(tr(&self.language, label));
                             ui.label(gddp.get(key).map(value_text).unwrap_or_default());
                             ui.end_row();
                         }
@@ -1827,22 +1947,81 @@ impl GdNextApp {
     }
 
     fn draw_settings(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Settings");
-        ui.heading("General");
+        ui.heading(tr(&self.language, "Settings"));
+        ui.heading(tr(&self.language, "General"));
         ui.horizontal(|ui| {
-            ui.label("Recommendation list size");
+            ui.label(tr(&self.language, "Recommendation list size"));
             ui.add(egui::Slider::new(&mut self.limit, 1..=20));
-            if ui.button("Save settings").clicked() {
+            if ui.button(tr(&self.language, "Save settings")).clicked() {
                 self.save_settings();
             }
         });
-        ui.label(format!("Selected Geometry Dash save: {}", if self.save_path.is_empty() { "not selected" } else { &self.save_path }));
-        ui.label(format!("Local data directory: {}", self.data_dir.display()));
+        ui.separator();
+        ui.heading(tr(&self.language, "Appearance & language"));
+        ui.label(tr(&self.language, "Choose how GD Next looks and which language it uses. Changes are applied immediately."));
+        let previous_language = self.language.clone();
+        let previous_theme = self.theme.clone();
+        let previous_accent = self.accent.clone();
+        let previous_compact = self.compact_layout;
+        let locale_en = tr(&self.language, "English");
+        let locale_ru = tr(&self.language, "Русский");
+        let locale_es = tr(&self.language, "Spanish");
+        let locale_fr = tr(&self.language, "French");
+        let locale_de = tr(&self.language, "German");
+        let locale_ja = tr(&self.language, "Japanese");
+        let locale_ko = tr(&self.language, "Korean");
+        let locale_pl = tr(&self.language, "Polish");
+        let selected_language = match self.language.as_str() {
+            "ru" => locale_ru.clone(), "es" => locale_es.clone(), "fr" => locale_fr.clone(),
+            "de" => locale_de.clone(), "ja" => locale_ja.clone(), "ko" => locale_ko.clone(),
+            "pl" => locale_pl.clone(), _ => locale_en.clone(),
+        };
+        egui::ComboBox::from_label(tr(&self.language, "Language"))
+            .selected_text(selected_language)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.language, "en".to_owned(), locale_en);
+                ui.selectable_value(&mut self.language, "ru".to_owned(), locale_ru);
+                ui.selectable_value(&mut self.language, "es".to_owned(), locale_es);
+                ui.selectable_value(&mut self.language, "fr".to_owned(), locale_fr);
+                ui.selectable_value(&mut self.language, "de".to_owned(), locale_de);
+                ui.selectable_value(&mut self.language, "ja".to_owned(), locale_ja);
+                ui.selectable_value(&mut self.language, "ko".to_owned(), locale_ko);
+                ui.selectable_value(&mut self.language, "pl".to_owned(), locale_pl);
+            });
+        let dark_label = tr(&self.language, "Dark");
+        let light_label = tr(&self.language, "Light");
+        egui::ComboBox::from_label(tr(&self.language, "Theme"))
+            .selected_text(if self.theme == "light" { light_label.clone() } else { dark_label.clone() })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.theme, "dark".to_owned(), dark_label);
+                ui.selectable_value(&mut self.theme, "light".to_owned(), light_label);
+            });
+        let accent_options = [
+            ("blue", tr(&self.language, "Blue")),
+            ("purple", tr(&self.language, "Purple")),
+            ("green", tr(&self.language, "Green")),
+            ("orange", tr(&self.language, "Orange")),
+            ("rose", tr(&self.language, "Rose")),
+        ];
+        egui::ComboBox::from_label(tr(&self.language, "Accent color"))
+            .selected_text(accent_options.iter().find(|(value, _)| *value == self.accent.as_str()).map(|(_, label)| label.clone()).unwrap_or_else(|| tr(&self.language, "Blue")))
+            .show_ui(ui, |ui| {
+                for (value, label) in accent_options {
+                    ui.selectable_value(&mut self.accent, value.to_owned(), label);
+                }
+            });
+        ui.checkbox(&mut self.compact_layout, tr(&self.language, "Use compact layout"));
+        if previous_language != self.language || previous_theme != self.theme || previous_accent != self.accent || previous_compact != self.compact_layout {
+            self.save_settings();
+        }
+        ui.separator();
+        ui.label(tr_format(&self.language, "Selected Geometry Dash save: {}", &[if self.save_path.is_empty() { tr(&self.language, "not selected") } else { self.save_path.clone() }]));
+        ui.label(tr_format(&self.language, "Local data directory: {}", &[self.data_dir.display().to_string()]));
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Choose save file…").clicked() {
+            if ui.button(tr(&self.language, "Choose save file…")).clicked() {
                 self.choose_save(ui.ctx().clone());
             }
-            if ui.button("Open data folder").clicked() {
+            if ui.button(tr(&self.language, "Open data folder")).clicked() {
                 if let Err(error) = open_path(&self.data_dir) {
                     self.last_error = error.clone();
                     self.set_status(error);
@@ -1851,9 +2030,9 @@ impl GdNextApp {
         });
 
         ui.separator();
-        ui.heading("Debug and diagnostics");
+        ui.heading(tr(&self.language, "Debug and diagnostics"));
         let old_debug = self.debug_logging;
-        ui.checkbox(&mut self.debug_logging, "Enable debug logging");
+        ui.checkbox(&mut self.debug_logging, tr(&self.language, "Enable debug logging"));
         if old_debug != self.debug_logging {
             self.save_settings();
             self.log_debug(if self.debug_logging {
@@ -1863,9 +2042,9 @@ impl GdNextApp {
             });
         }
         let log_path = debug_log_path(&self.data_dir);
-        ui.small(format!("Log file: {}", log_path.display()));
+        ui.small(tr_format(&self.language, "Log file: {}", &[log_path.display().to_string()]));
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Open log").clicked() {
+            if ui.button(tr(&self.language, "Open log")).clicked() {
                 let target = if log_path.is_file() {
                     log_path.clone()
                 } else {
@@ -1876,17 +2055,17 @@ impl GdNextApp {
                     self.set_status(error);
                 }
             }
-            if ui.button("Copy diagnostics").clicked() {
+            if ui.button(tr(&self.language, "Copy diagnostics")).clicked() {
                 ui.ctx().copy_text(self.diagnostics_text());
-                self.set_status("Diagnostic summary copied to clipboard. Review it before sharing.".to_owned());
+                self.set_status(tr(&self.language, "Diagnostic summary copied to clipboard. Review it before sharing."));
             }
-            if ui.button("Export diagnostics…").clicked() {
+            if ui.button(tr(&self.language, "Export diagnostics…")).clicked() {
                 if let Some(path) = FileDialog::new()
                     .set_file_name("gd-next-diagnostics.txt")
                     .save_file()
                 {
                     match fs::write(path, self.diagnostics_text()) {
-                        Ok(()) => self.set_status("Sanitized diagnostic report exported.".to_owned()),
+                        Ok(()) => self.set_status(tr(&self.language, "Sanitized diagnostic report exported.")),
                         Err(error) => {
                             let message = format!("Could not export diagnostics: {error}");
                             self.last_error = message.clone();
@@ -1895,12 +2074,12 @@ impl GdNextApp {
                     }
                 }
             }
-            if ui.button("Clear log").clicked() {
+            if ui.button(tr(&self.language, "Clear log")).clicked() {
                 let result = fs::remove_file(&log_path);
                 match result {
-                    Ok(()) => self.set_status("Debug log cleared.".to_owned()),
+                    Ok(()) => self.set_status(tr(&self.language, "Debug log cleared.")),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        self.set_status("No debug log exists yet.".to_owned())
+                        self.set_status(tr(&self.language, "No debug log exists yet."))
                     }
                     Err(error) => {
                         let message = format!("Could not clear debug log: {error}");
@@ -1911,18 +2090,18 @@ impl GdNextApp {
             }
         });
 
-        ui.label("Diagnostics include app version, platform, task results and recent sanitized log lines. They do not include the save file, player profile, feedback notes or telemetry databases.");
+        ui.label(tr(&self.language, "Diagnostics include app version, platform, task results and recent sanitized log lines. They do not include the save file, player profile, feedback notes or telemetry databases."));
         if !self.last_error.is_empty() {
             ui.separator();
-            ui.colored_label(egui::Color32::LIGHT_RED, "Last error");
+            ui.colored_label(egui::Color32::LIGHT_RED, tr(&self.language, "Last error"));
             ui.label(&self.last_error);
         }
         ui.separator();
-        ui.heading("About");
+        ui.heading(tr(&self.language, "About"));
         ui.label(format!("GD Next {}", env!("CARGO_PKG_VERSION")));
-        ui.hyperlink_to("Source code", "https://github.com/D1spell-tech/gd-next");
-        ui.hyperlink_to("Geode companion mod source", "https://github.com/D1spell-tech/gd-next/tree/main/geode-companion");
-        ui.label("GNU GPL-3.0-only");
+        ui.hyperlink_to(tr(&self.language, "Source code"), "https://github.com/D1spell-tech/gd-next");
+        ui.hyperlink_to(tr(&self.language, "Geode companion mod source"), "https://github.com/D1spell-tech/gd-next/tree/main/geode-companion");
+        ui.label(tr(&self.language, "GNU GPL-3.0-only"));
     }
 }
 
@@ -1943,20 +2122,21 @@ fn value_text(value: &Value) -> String {
 impl eframe::App for GdNextApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let context = ui.ctx().clone();
+        self.apply_customization(&context);
         self.poll_worker(&context);
 
         egui::Panel::top("header").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.heading("GD Next");
+                ui.heading(tr(&self.language, "GD Next"));
                 ui.separator();
-                ui.label("Local-first Geometry Dash progression");
+                ui.label(tr(&self.language, "Local-first Geometry Dash progression"));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add_enabled(!self.busy, egui::Button::new("Analyze")).clicked() {
+                    if ui.add_enabled(!self.busy, egui::Button::new(tr(&self.language, "Analyze"))).clicked() {
                         self.start_analysis(context.clone());
                     }
                     if self.busy {
                         ui.spinner();
-                        ui.label("Working…");
+                        ui.label(tr(&self.language, "Working…"));
                     }
                 });
             });
@@ -1977,13 +2157,13 @@ impl eframe::App for GdNextApp {
             .show(ui, |ui| {
                 ui.add_space(8.0);
                 for (page, label) in [
-                    (Page::Overview, "Overview"),
-                    (Page::Recommendations, "Recommendations"),
-                    (Page::Catalog, "Level catalog"),
-                    (Page::Feedback, "Feedback"),
-                    (Page::Practice, "Practice history"),
-                    (Page::DataSync, "Data & synchronization"),
-                    (Page::Settings, "Settings / Debug"),
+                    (Page::Overview, tr(&self.language, "Overview")),
+                    (Page::Recommendations, tr(&self.language, "Recommendations")),
+                    (Page::Catalog, tr(&self.language, "Level catalog")),
+                    (Page::Feedback, tr(&self.language, "Feedback")),
+                    (Page::Practice, tr(&self.language, "Practice history")),
+                    (Page::DataSync, tr(&self.language, "Data & synchronization")),
+                    (Page::Settings, tr(&self.language, "Settings / Debug")),
                 ] {
                     if ui.selectable_label(self.page == page, label).clicked() {
                         self.page = page;
@@ -1991,9 +2171,9 @@ impl eframe::App for GdNextApp {
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                     ui.separator();
-                    ui.hyperlink_to("Source code", "https://github.com/D1spell-tech/gd-next");
+                    ui.hyperlink_to(tr(&self.language, "Source code"), "https://github.com/D1spell-tech/gd-next");
                     if self.debug_logging {
-                        ui.small("Debug logging enabled");
+                        ui.small(tr(&self.language, "Debug logging enabled"));
                     }
                 });
             });

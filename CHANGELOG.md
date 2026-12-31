@@ -1,3 +1,11 @@
+## Unreleased — Onboarding, customization and localization
+
+- Fixed Markdown code fences and inline-code rendering in the English and Russian README files.
+- Added first-run GDDP catalog synchronization and a clear onboarding card; profile analysis now checks for the catalog before running.
+- Added persistent language, light/dark theme, accent-color, and compact-layout settings.
+- Added English and Russian UI dictionaries plus Crowdin-ready Spanish, French, German, Japanese, Korean, and Polish locales.
+- Added the Crowdin configuration, GitHub Actions synchronization workflow, and contributor localization guide.
+
 ## 0.8.0 — Installer, full CLI GUI and diagnostics
 
 - Added a per-user Windows Setup.exe installer with Start Menu shortcuts, optional desktop shortcut, and uninstall support.
