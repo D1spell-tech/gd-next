@@ -35,6 +35,8 @@ from .telemetry import (
     import_practice_coach_export,
     load_telemetry_map,
     merge_telemetry_into_profile,
+    build_telemetry_consistency,
+    build_telemetry_training_goals,
     summarize_telemetry,
 )
 from .savefile import SaveFileError, default_save_path, extract_profile, load_save
@@ -194,7 +196,9 @@ def command_telemetry_import(args: argparse.Namespace) -> int:
 def command_telemetry_summary(args: argparse.Namespace) -> int:
     try:
         telemetry = load_telemetry_map(_telemetry_database(Path(args.data_dir)))
-    except TelemetryError as exc:
+        cache_path = Path(args.data_dir) / "gddl-levels.json"
+        gddl_levels = load_gddl_catalog(cache_path) if cache_path.exists() else {}
+    except (TelemetryError, GDDLError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     if args.level_id is not None:
@@ -216,6 +220,46 @@ def command_telemetry_summary(args: argparse.Namespace) -> int:
     print(f"Completions:         {summary['completions']}")
     print(f"Abandoned runs:      {summary['abandons']}")
     print(f"Practice attempts:   {summary['practice_attempts']}")
+    consistency = build_telemetry_consistency(telemetry)
+    if consistency["eligible_levels"]:
+        print(
+            f"Repeatability:       {consistency['median_consistency_score']:.1f}/100 "
+            f"median across {consistency['eligible_levels']} online levels"
+        )
+        print(
+            f"Median reach:        {consistency['median_reach_percent']:.1f}% "
+            f"across the same levels"
+        )
+        print(
+            "Score note:          100 minus the interquartile range of the latest "
+            "5-20 normal full-run reaches; not a skill score."
+        )
+    else:
+        print(
+            "Repeatability:       Not enough evidence "
+            "(need at least 5 retained normal full-run outcomes on an online level)."
+        )
+    goals = build_telemetry_training_goals(telemetry, gddl_levels)
+    if goals:
+        print("")
+        print("Cross-level practice themes:")
+        for goal in goals:
+            print(
+                f"  {goal['label']}: {goal['supporting_levels']} levels, "
+                f"{goal['deaths']}/{goal['reaches']} hotspot reaches"
+            )
+            for segment in goal["segments"][:3]:
+                print(
+                    f"    {segment['name']} (ID {segment['level_id']}) — "
+                    f"{segment['start_percent']}-{segment['end_percent']}%"
+                )
+            print(f"    {goal['interpretation']}")
+    else:
+        print("")
+        print(
+            "Cross-level practice themes: Not enough evidence yet "
+            "(need the same dominant GDDL tag across 3 online levels with repeated hotspots)."
+        )
     print("")
     ordered = sorted(
         telemetry.values(),
@@ -387,6 +431,20 @@ def command_analyze(args: argparse.Namespace) -> int:
             f"{telemetry_summary['lifetime_attempts']} attempts, "
             f"{telemetry_summary['deaths']} retained deaths"
         )
+        consistency = result["telemetry_consistency"]
+        if consistency["eligible_levels"]:
+            print(
+                f"Run repeatability:    {consistency['median_consistency_score']:.1f}/100 "
+                f"across {consistency['eligible_levels']} online levels; "
+                f"median reach {consistency['median_reach_percent']:.1f}%"
+            )
+        else:
+            print("Run repeatability:    insufficient retained normal full-run data")
+        for goal in result["telemetry_training_goals"]:
+            print(
+                f"Practice theme:       {goal['label']} — {goal['supporting_levels']} levels, "
+                f"{goal['deaths']}/{goal['reaches']} reaches"
+            )
     if skill_profile and skill_profile["overall_rating"] is not None:
         print(
             f"GDDL completed data:  {skill_profile['rated_completed_levels']} rated / "

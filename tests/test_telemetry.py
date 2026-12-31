@@ -175,6 +175,105 @@ def test_practice_only_progress_does_not_advance_finish_first_best_progress(tmp_
     assert merged["online_completed_ids"] == []
 
 
+
+def test_normal_run_consistency_excludes_practice_abandons_and_checkpoint_starts(tmp_path):
+    from gdnext.telemetry import build_telemetry_consistency
+
+    source = tmp_path / "saved.json"
+    database = tmp_path / "telemetry.sqlite3"
+    attempts = [
+        {"i": 1, "s": 0, "d": 20, "c": False, "p": False, "ab": False, "t": 1},
+        {"i": 2, "s": 0, "d": 30, "c": False, "p": False, "ab": False, "t": 2},
+        {"i": 3, "s": 0, "d": 40, "c": False, "p": False, "ab": False, "t": 3},
+        {"i": 4, "s": 0, "d": 50, "c": False, "p": False, "ab": False, "t": 4},
+        {"i": 5, "s": 0, "d": 60, "c": False, "p": False, "ab": False, "t": 5},
+        {"i": 6, "s": 0, "d": 70, "c": False, "p": False, "ab": False, "t": 6},
+        {"i": 7, "s": 0, "d": 100, "c": True, "p": True, "ab": False, "t": 7},
+        {"i": 8, "s": 40, "d": 95, "c": False, "p": False, "ab": False, "t": 8},
+        {"i": 9, "s": 0, "d": 80, "c": False, "p": False, "ab": True, "t": 9},
+    ]
+    export = {
+        "v": 1,
+        "levels": {
+            "online:987654": {
+                "id": 987654, "type": "online", "name": "Consistency sample",
+                "tot": len(attempts), "att": attempts,
+            },
+        },
+    }
+    source.write_text(json.dumps(export), encoding="utf-8")
+    import_practice_coach_export(source, database)
+    telemetry = load_telemetry_map(database)
+    record = telemetry["practice-coach:online:987654"]
+
+    assert record["normal_full_run_attempts"] == 6
+    assert record["normal_full_run_sample_size"] == 6
+    assert record["normal_full_run_median_reach_percent"] == 45.0
+    assert record["normal_full_run_iqr"] == 25.0
+    assert record["normal_run_consistency_score"] == 75.0
+
+    summary = build_telemetry_consistency(telemetry)
+    assert summary["eligible_levels"] == 1
+    assert summary["normal_full_run_attempts"] == 6
+    assert summary["median_consistency_score"] == 75.0
+    assert summary["median_reach_percent"] == 45.0
+
+
+def test_normal_run_consistency_waits_for_five_retained_full_runs():
+    from gdnext.telemetry import build_telemetry_consistency
+
+    sparse = {
+        "practice-coach:online:123": {
+            "level_id": 123,
+            "level_type": "online",
+            "normal_run_consistency_score": None,
+            "normal_full_run_median_reach_percent": None,
+            "normal_full_run_iqr": None,
+            "normal_full_run_sample_size": 4,
+        },
+    }
+    summary = build_telemetry_consistency(sparse)
+    assert summary["eligible_levels"] == 0
+    assert summary["median_consistency_score"] is None
+
+
+def test_training_themes_require_three_distinct_levels_with_same_dominant_tag():
+    from gdnext.telemetry import build_telemetry_training_goals
+
+    telemetry = {
+        f"practice-coach:online:{level_id}": {
+            "level_id": level_id,
+            "level_type": "online",
+            "name": f"Wave level {level_id}",
+            "normal_hotspots": [{
+                "start_percent": 20,
+                "end_percent": 25,
+                "deaths": 2,
+                "reached": 4,
+                "death_rate": 0.5,
+            }],
+        }
+        for level_id in (101, 102, 103)
+    }
+    catalog = {
+        str(level_id): {"tags": {"wave": 0.6, "ship": 0.4}}
+        for level_id in (101, 102, 103)
+    }
+    goals = build_telemetry_training_goals(telemetry, catalog)
+
+    assert len(goals) == 1
+    assert goals[0]["tag"] == "wave"
+    assert goals[0]["supporting_levels"] == 3
+    assert goals[0]["deaths"] == 6
+    assert goals[0]["reaches"] == 12
+    assert len(goals[0]["segments"]) == 3
+
+    sparse = {
+        key: value for key, value in telemetry.items()
+        if value["level_id"] in (101, 102)
+    }
+    assert build_telemetry_training_goals(sparse, catalog) == []
+
 def test_repeated_normal_mode_death_zones_require_three_reaches_and_two_deaths(tmp_path):
     from gdnext.telemetry import build_telemetry_focus
 

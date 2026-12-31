@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.2 — Telemetry consistency and cautious practice themes
+
+- Added a normal-mode repeatability score from the interquartile range of the latest 5–20 retained full-run reaches per online level.
+- Excluded practice-mode attempts, abandoned runs, and checkpoint starts from the consistency calculation.
+- Added cross-level practice themes only when the same dominant community GDDL tag appears on at least three online levels with repeated normal-mode hotspots.
+- Exposed consistency and practice themes in the CLI, structured analysis report, and desktop Practice data tab.
+- Documented that repeatability is not a skill score and community tags do not identify the mechanic responsible for a specific death interval.
+- Added regression tests for evidence thresholds and practice-data separation.
+
 ## 0.6.1 — GDDP-first recommendation balance
 
 - Kept GDDP as the primary source in Comfort, Stretch, and Reach when enough eligible curated candidates exist.

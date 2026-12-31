@@ -13,7 +13,9 @@ from .recommend import build_recommendations
 from .savefile import default_save_path, extract_profile, load_save
 from .skill import build_skill_profile, build_skill_recommendations
 from .telemetry import (
+    build_telemetry_consistency,
     build_telemetry_focus,
+    build_telemetry_training_goals,
     load_telemetry_map,
     merge_telemetry_into_profile,
     summarize_telemetry,
@@ -95,7 +97,11 @@ def build_analysis(
     }
     result["telemetry_levels"] = telemetry
     result["telemetry_summary"] = summarize_telemetry(telemetry)
+    result["telemetry_consistency"] = build_telemetry_consistency(telemetry)
     result["telemetry_focus"] = build_telemetry_focus(telemetry)
+    result["telemetry_training_goals"] = build_telemetry_training_goals(
+        telemetry, gddl_levels
+    )
     result["personalized"] = personalized_ready
 
     if personalized_ready:

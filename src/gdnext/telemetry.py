@@ -8,7 +8,10 @@ import math
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
+from statistics import median, quantiles
 from typing import Any
+
+from .gddl import TAG_LABELS
 
 
 class TelemetryError(ValueError):
@@ -285,6 +288,43 @@ def import_practice_coach_export(export_path: str | Path, database_path: str | P
     }
 
 
+def _normal_run_consistency(normal_attempts: list[dict[str, Any]]) -> dict[str, Any]:
+    """Summarize repeatability from recent retained normal-mode full runs.
+
+    Practice attempts, abandoned runs, and checkpoint starts are excluded. The
+    score is 100 minus the interquartile range of end progress, in percentage
+    points; it describes repeatability, not skill, difficulty, or success rate.
+    """
+    full_runs = sorted(
+        (
+            item for item in normal_attempts
+            if item["start_percent"] <= 0.5
+            and item["outcome"] in {"death", "completed"}
+        ),
+        key=lambda item: (item["timestamp_ms"], item["attempt_index"]),
+    )
+    sample = full_runs[-20:]
+    result: dict[str, Any] = {
+        "normal_full_run_attempts": len(full_runs),
+        "normal_full_run_sample_size": len(sample),
+        "normal_full_run_median_reach_percent": None,
+        "normal_full_run_iqr": None,
+        "normal_run_consistency_score": None,
+    }
+    if len(sample) < 5:
+        return result
+
+    reaches = [float(item["end_percent"]) for item in sample]
+    quartiles = quantiles(reaches, n=4, method="inclusive")
+    interquartile_range = max(0.0, quartiles[2] - quartiles[0])
+    result.update({
+        "normal_full_run_median_reach_percent": round(median(reaches), 1),
+        "normal_full_run_iqr": round(interquartile_range, 1),
+        "normal_run_consistency_score": round(max(0.0, 100.0 - interquartile_range), 1),
+    })
+    return result
+
+
 def _summarize_level(row: sqlite3.Row, attempts: list[dict[str, Any]]) -> dict[str, Any]:
     all_deaths = [item for item in attempts if item["outcome"] == "death"]
     completions = [item for item in attempts if item["outcome"] == "completed"]
@@ -331,6 +371,7 @@ def _summarize_level(row: sqlite3.Row, attempts: list[dict[str, Any]]) -> dict[s
     normal_completions = [
         item for item in completions if not item["practice_mode"]
     ]
+    consistency = _normal_run_consistency(normal_attempts)
     recent = sorted(
         attempts,
         key=lambda item: (item["timestamp_ms"], item["attempt_index"]),
@@ -359,6 +400,7 @@ def _summarize_level(row: sqlite3.Row, attempts: list[dict[str, Any]]) -> dict[s
         "abandons": len(abandons),
         "practice_attempts": len(practice_attempts),
         "normal_attempts": len(normal_attempts),
+        **consistency,
         "cold_attempts": len(cold_attempts),
         "cold_best_reach": max(
             (item["end_percent"] for item in cold_attempts),
@@ -418,6 +460,223 @@ def summarize_telemetry(telemetry: dict[str, dict[str, Any]]) -> dict[str, int]:
         "abandons": sum(int(item["abandons"]) for item in telemetry.values()),
         "practice_attempts": sum(int(item["practice_attempts"]) for item in telemetry.values()),
     }
+
+
+def build_telemetry_consistency(
+    telemetry: dict[str, dict[str, Any]],
+    limit: int = 10,
+) -> dict[str, Any]:
+    """Aggregate descriptive run-repeatability statistics from online levels.
+
+    Only levels with at least five retained normal-mode full-run outcomes qualify.
+    Each level contributes one score to the aggregate median, regardless of how
+    many attempts it has, so heavily played levels cannot dominate the summary.
+    """
+    if limit < 1:
+        limit = 0
+
+    per_level: list[dict[str, Any]] = []
+    for record in telemetry.values():
+        if record.get("level_type") != "online":
+            continue
+        try:
+            score = float(record.get("normal_run_consistency_score"))
+            median_reach = float(record.get("normal_full_run_median_reach_percent"))
+            iqr = float(record.get("normal_full_run_iqr"))
+            sample_size = int(record.get("normal_full_run_sample_size") or 0)
+            level_id = int(record.get("level_id") or 0)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if (
+            level_id <= 0
+            or sample_size < 5
+            or not all(math.isfinite(value) for value in (score, median_reach, iqr))
+        ):
+            continue
+        per_level.append({
+            "level_id": level_id,
+            "name": str(record.get("name") or f"Level {level_id}"),
+            "sample_size": sample_size,
+            "consistency_score": round(max(0.0, min(100.0, score)), 1),
+            "median_reach_percent": round(max(0.0, min(100.0, median_reach)), 1),
+            "reach_iqr": round(max(0.0, min(100.0, iqr)), 1),
+        })
+
+    per_level.sort(
+        key=lambda item: (
+            item["consistency_score"],
+            -item["sample_size"],
+            item["level_id"],
+        )
+    )
+    if not per_level:
+        return {
+            "eligible_levels": 0,
+            "normal_full_run_attempts": 0,
+            "median_consistency_score": None,
+            "median_reach_percent": None,
+            "per_level": [],
+            "minimum_sample_size": 5,
+            "sample_window": 20,
+        }
+
+    return {
+        "eligible_levels": len(per_level),
+        "normal_full_run_attempts": sum(item["sample_size"] for item in per_level),
+        "median_consistency_score": round(
+            median(item["consistency_score"] for item in per_level), 1
+        ),
+        "median_reach_percent": round(
+            median(item["median_reach_percent"] for item in per_level), 1
+        ),
+        "per_level": per_level[:limit],
+        "minimum_sample_size": 5,
+        "sample_window": 20,
+    }
+
+
+def build_telemetry_training_goals(
+    telemetry: dict[str, dict[str, Any]],
+    gddl_levels: dict[str, dict[str, Any]],
+    limit: int = 5,
+) -> list[dict[str, Any]]:
+    """Find cross-level practice patterns supported by repeated normal-mode hotspots.
+
+    A community tag is only used as broad context for the whole level. A goal is
+    emitted only when the same dominant tag appears on at least three distinct
+    online levels that each have a repeated 5%-wide normal-mode death interval.
+    The tag does not identify the mechanic responsible for deaths in that interval.
+    """
+    if limit < 1:
+        return []
+
+    best_by_level: dict[int, dict[str, Any]] = {}
+    for record in telemetry.values():
+        if record.get("level_type") != "online":
+            continue
+        try:
+            level_id = int(record.get("level_id") or 0)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if level_id <= 0:
+            continue
+
+        level_metadata = gddl_levels.get(str(level_id))
+        raw_tags = level_metadata.get("tags") if isinstance(level_metadata, dict) else None
+        if not isinstance(raw_tags, dict):
+            continue
+        clean_tags: dict[str, float] = {}
+        for tag, raw_weight in raw_tags.items():
+            if tag not in TAG_LABELS:
+                continue
+            try:
+                weight = float(raw_weight)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(weight) and weight > 0:
+                clean_tags[str(tag)] = weight
+        tag_total = sum(clean_tags.values())
+        if tag_total <= 0:
+            continue
+        dominant_tag, dominant_share = min(
+            ((tag, weight / tag_total) for tag, weight in clean_tags.items()),
+            key=lambda item: (-item[1], item[0]),
+        )
+        if dominant_share < 0.35:
+            continue
+
+        hotspots: list[dict[str, Any]] = []
+        for hotspot in record.get("normal_hotspots", []):
+            try:
+                reached = int(hotspot["reached"])
+                deaths = int(hotspot["deaths"])
+                death_rate = float(hotspot["death_rate"])
+                start_percent = int(hotspot["start_percent"])
+                end_percent = int(hotspot["end_percent"])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            if (
+                reached >= 3
+                and deaths >= 2
+                and math.isfinite(death_rate)
+                and 0 <= start_percent < end_percent <= 100
+            ):
+                hotspots.append({
+                    "start_percent": start_percent,
+                    "end_percent": end_percent,
+                    "deaths": deaths,
+                    "reached": reached,
+                    "death_rate": max(0.0, min(1.0, death_rate)),
+                })
+        if not hotspots:
+            continue
+        hotspot = max(
+            hotspots,
+            key=lambda item: (
+                item["death_rate"],
+                item["deaths"],
+                item["reached"],
+                -item["start_percent"],
+            ),
+        )
+        candidate = {
+            "level_id": level_id,
+            "name": str(record.get("name") or f"Level {level_id}"),
+            "tag": dominant_tag,
+            "label": TAG_LABELS[dominant_tag],
+            **hotspot,
+        }
+        previous = best_by_level.get(level_id)
+        if previous is None or (
+            candidate["death_rate"], candidate["deaths"], candidate["reached"]
+        ) > (
+            previous["death_rate"], previous["deaths"], previous["reached"]
+        ):
+            best_by_level[level_id] = candidate
+
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for item in best_by_level.values():
+        grouped.setdefault(item["tag"], []).append(item)
+
+    goals: list[dict[str, Any]] = []
+    for tag, segments in grouped.items():
+        if len(segments) < 3:
+            continue
+        deaths = sum(item["deaths"] for item in segments)
+        reaches = sum(item["reached"] for item in segments)
+        ordered_segments = sorted(
+            segments,
+            key=lambda item: (
+                -item["death_rate"],
+                -item["deaths"],
+                item["level_id"],
+            ),
+        )
+        label = TAG_LABELS[tag]
+        goals.append({
+            "tag": tag,
+            "label": label,
+            "supporting_levels": len(segments),
+            "deaths": deaths,
+            "reaches": reaches,
+            "death_rate": round(deaths / reaches, 3) if reaches else 0.0,
+            "segments": ordered_segments[:5],
+            "interpretation": (
+                f"Review repeated sections in these {label}-tagged levels. "
+                "The community tag describes each whole level, not the exact mechanic "
+                "or skill used in its death interval."
+            ),
+        })
+
+    goals.sort(
+        key=lambda item: (
+            -item["death_rate"],
+            -item["deaths"],
+            -item["supporting_levels"],
+            item["tag"],
+        )
+    )
+    return goals[:limit]
 
 
 def build_telemetry_focus(

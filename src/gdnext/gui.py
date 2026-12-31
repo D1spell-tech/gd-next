@@ -281,6 +281,8 @@ class MainWindow(QMainWindow):
             report["recommendations"],
             report["telemetry_levels"],
             report["telemetry_focus"],
+            report["telemetry_consistency"],
+            report["telemetry_training_goals"],
         )
 
     def _render_tabs(
@@ -288,6 +290,8 @@ class MainWindow(QMainWindow):
         recommendations: dict[str, list[dict[str, Any]]],
         telemetry_levels: dict[str, dict[str, Any]],
         telemetry_focus: list[dict[str, Any]],
+        telemetry_consistency: dict[str, Any],
+        telemetry_training_goals: list[dict[str, Any]],
     ) -> None:
         self.tabs.clear()
         for label, key in self.TABS:
@@ -306,7 +310,12 @@ class MainWindow(QMainWindow):
             scroll.setWidget(container)
             self.tabs.addTab(scroll, label)
         self.tabs.addTab(
-            self._telemetry_page(telemetry_levels, telemetry_focus),
+            self._telemetry_page(
+                telemetry_levels,
+                telemetry_focus,
+                telemetry_consistency,
+                telemetry_training_goals,
+            ),
             "Practice data",
         )
 
@@ -314,11 +323,82 @@ class MainWindow(QMainWindow):
         self,
         telemetry_levels: dict[str, dict[str, Any]],
         telemetry_focus: list[dict[str, Any]],
+        telemetry_consistency: dict[str, Any],
+        telemetry_training_goals: list[dict[str, Any]],
     ) -> QWidget:
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         container = QWidget()
         layout = QVBoxLayout(container)
+        consistency_heading = QLabel("Normal-mode run consistency")
+        consistency_heading.setStyleSheet("font-weight: 600; font-size: 15px;")
+        layout.addWidget(consistency_heading)
+        if telemetry_consistency["eligible_levels"]:
+            consistency_summary = QLabel(
+                f"Median repeatability: {telemetry_consistency['median_consistency_score']:.1f}/100 "
+                f"across {telemetry_consistency['eligible_levels']} online levels. "
+                f"Median full-run reach: {telemetry_consistency['median_reach_percent']:.1f}%. "
+                f"Retained full runs in sample: {telemetry_consistency['normal_full_run_attempts']}."
+            )
+            consistency_summary.setWordWrap(True)
+            layout.addWidget(consistency_summary)
+            consistency_note = QLabel(
+                "Score = 100 minus the interquartile range of each level's latest 5-20 "
+                "normal-mode full-run reaches. A higher score means a narrower, more repeatable "
+                "reach distribution; it does not mean greater skill or a higher completion rate."
+            )
+            consistency_note.setWordWrap(True)
+            layout.addWidget(consistency_note)
+            for item in telemetry_consistency["per_level"]:
+                details = QLabel(
+                    f"{item['name']} (ID {item['level_id']}) — "
+                    f"{item['consistency_score']:.1f}/100, "
+                    f"median reach {item['median_reach_percent']:.1f}%, "
+                    f"IQR {item['reach_iqr']:.1f} pp, n={item['sample_size']}"
+                )
+                details.setWordWrap(True)
+                layout.addWidget(details)
+        else:
+            no_consistency = QLabel(
+                "Not enough evidence yet. A level needs at least 5 retained normal-mode "
+                "full-run outcomes. Practice runs, abandoned attempts, and checkpoint starts are excluded."
+            )
+            no_consistency.setWordWrap(True)
+            layout.addWidget(no_consistency)
+
+        goals_heading = QLabel("Cross-level practice themes")
+        goals_heading.setStyleSheet("font-weight: 600; font-size: 15px;")
+        layout.addWidget(goals_heading)
+        if telemetry_training_goals:
+            goal_note = QLabel(
+                "A theme appears only when the same dominant community GDDL tag occurs on "
+                "at least 3 different online levels with repeated normal-mode hotspots. "
+                "Tags describe whole levels, not the exact mechanic responsible for a section."
+            )
+            goal_note.setWordWrap(True)
+            layout.addWidget(goal_note)
+            for goal in telemetry_training_goals:
+                goal_label = QLabel(
+                    f"{goal['label']} — {goal['supporting_levels']} levels, "
+                    f"{goal['deaths']}/{goal['reaches']} hotspot reaches"
+                )
+                goal_label.setStyleSheet("font-weight: 600;")
+                layout.addWidget(goal_label)
+                for segment in goal["segments"]:
+                    segment_label = QLabel(
+                        f"{segment['name']} (ID {segment['level_id']}) — "
+                        f"{segment['start_percent']}-{segment['end_percent']}%"
+                    )
+                    segment_label.setWordWrap(True)
+                    layout.addWidget(segment_label)
+        else:
+            no_goals = QLabel(
+                "No cross-level tag pattern meets the evidence threshold yet: the same dominant "
+                "GDDL tag must appear on 3 online levels that each have a repeated hotspot."
+            )
+            no_goals.setWordWrap(True)
+            layout.addWidget(no_goals)
+
         focus_heading = QLabel("Repeated normal-mode death zones")
         focus_heading.setStyleSheet("font-weight: 600; font-size: 15px;")
         layout.addWidget(focus_heading)
@@ -374,6 +454,14 @@ class MainWindow(QMainWindow):
             details.setWordWrap(True)
             card_layout.addWidget(heading)
             card_layout.addWidget(details)
+            if record.get("normal_run_consistency_score") is not None:
+                consistency_text = QLabel(
+                    f"Normal full-run repeatability: {record['normal_run_consistency_score']:.1f}/100 "
+                    f"from {record['normal_full_run_sample_size']} recent retained attempts; "
+                    f"median reach {record['normal_full_run_median_reach_percent']:.1f}%."
+                )
+                consistency_text.setWordWrap(True)
+                card_layout.addWidget(consistency_text)
             if record["hotspots"]:
                 hotspot_text = "; ".join(
                     f"{item['start_percent']}-{item['end_percent']}% "

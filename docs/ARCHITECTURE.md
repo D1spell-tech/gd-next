@@ -64,6 +64,8 @@ The ranker uses GDDP tiers to define the progression baseline for Comfort / Stre
 
 Feedback is applied in distinct ways: played/completed marks update only the in-memory profile; disliked levels are excluded; liked levels receive a small ranking bonus; explicit ranking adjustments are added directly to fit scores. Too-easy/too-hard feedback contributes a bounded per-skill correction through normalized GDDL tag shares. Each observation is capped at half a GDDL rating point and shrunk toward zero with sparse evidence. Field-level updates preserve previously entered feedback.
 
+Telemetry repeatability is calculated only from the latest 5–20 retained normal-mode full-run outcomes per online level. Practice-mode attempts, abandoned attempts, and checkpoint starts are excluded. The score is 100 minus the interquartile range of run end-progress percentages; it measures repeatability, not skill or completion probability. Cross-level practice themes require the same dominant GDDL tag on at least three distinct online levels with repeated normal-mode hotspots. A level-wide community tag is contextual metadata only; it cannot identify the mechanic responsible for a death in a particular section.
+
 The three lanes have different roles:
 
 - **Comfort**: near the player's demonstrated progression, low surprise.

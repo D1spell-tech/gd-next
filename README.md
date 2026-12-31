@@ -2,7 +2,7 @@
 
 **GD Next** is a Python-based Geometry Dash profile analyzer and adaptive level recommender. It combines player data from a local game save with online public progression catalogs, ratings, and community skill tags.
 
-Version `0.6.1` is a desktop prototype with attempt-aware progression, local practice focus, and GDDP-first recommendation diversity. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
+Version `0.6.2` is a desktop prototype with attempt-aware progression, run-repeatability summaries, cautious cross-level practice themes, and GDDP-first recommendation diversity. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
 
 ## Why this project exists
 
@@ -35,6 +35,8 @@ The recommender has three lanes:
 - Provides an optional PySide6 desktop UI with a profile overview, recommendation cards, local catalog search, ID copying, and feedback controls.
 - Builds per-skill estimates from the GDDL ratings of completed levels and their normalized community tag-vote shares. Sparse skill evidence is shrunk toward the player's overall rating.
 - Ranks **Comfort**, **Stretch**, and **Reach** candidates by the gap between each candidate's GDDL rating and the player's estimated ability in the candidate's tagged skill mix.
+- Summarizes normal-mode full-run repeatability from the latest 5–20 retained runs per online level; practice, abandoned attempts, and checkpoint starts are excluded.
+- Adds cross-level practice themes only when the same dominant community GDDL tag is seen across at least three distinct online levels with repeated normal-mode death hotspots; these tags are context, not a diagnosis of a player's mechanics.
 - Explains the score and exposes a low/medium/high skill-match confidence label.
 - Processes the save, derived profile, and recommendations on the user's device. Internet access is used to retrieve public catalogs and ratings; downloaded metadata is cached.
 
@@ -244,7 +246,9 @@ The mod does not read or modify `CCGameManager.dat`, makes no network requests, 
 
 - [x] Use normal-mode best progress in Finish First; practice-only progress does not advance progression.
 - [x] Surface repeated normal-mode death zones only after at least 3 reaches and 2 deaths in a 5% interval.
-- [ ] Add broader consistency scoring and skill-level practice goals without drawing conclusions from sparse evidence.
+- [x] Add a normal-mode repeatability score based on the interquartile spread of at least five retained full-run attempts.
+- [x] Add cross-level practice themes only when repeated hotspots occur on at least three different levels sharing the same dominant community tag.
+- [x] Keep repeatability separate from skill, and community level tags separate from claims about the mechanic at a specific section.
 
 ## Development
 
