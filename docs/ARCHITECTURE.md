@@ -2,7 +2,7 @@
 
 ## Product boundary
 
-GD Next is an internet-connected desktop client, not a hosted web service. Version 0.2.3 is a Python CLI prototype; the planned product is a desktop GUI built on the same Python core. No dedicated GD Next server is required for the initial product.
+GD Next is an internet-connected desktop client, not a hosted web service. Version 0.3.0 is a Python CLI prototype; the planned product is a desktop GUI built on the same Python core. No dedicated GD Next server is required for the initial product.
 
 The client combines two kinds of data:
 
@@ -48,7 +48,8 @@ Optional Geode companion --> explicit local telemetry export --+
 
 ## Application structure
 
-- **Python core** owns save parsing, API clients, caching, profile estimation, feedback storage, and recommendation ranking.
+- **Python core** owns save parsing, API clients, public metadata caching, profile estimation, feedback storage, and recommendation ranking.
+- **SQLite feedback store** is local to `data/feedback.sqlite3`; it is read only by the client and is never part of API requests.
 - **CLI** remains useful for diagnostics, automation, and development.
 - **Desktop GUI** will call the Python core directly; it should not duplicate recommendation logic or rely on parsing CLI text output.
 - **Geode companion** is a separate optional data-collection module. Its first integration should export a documented local JSON format that the desktop client can import. No cloud relay is needed.
@@ -57,6 +58,8 @@ Optional Geode companion --> explicit local telemetry export --+
 ## Recommendation policy
 
 The ranker uses GDDP tiers to define the progression baseline for Comfort / Stretch / Reach, then uses GDDL ratings and community tag shares to estimate how each candidate compares with the player's demonstrated skill mix. An optional bounded GDDL discovery pool adds candidates outside the curated tiers; each discovered level is assigned to at most one lane to avoid repeating the same suggestion. For each skill, sparse completion evidence is shrunk toward the overall completed-level rating. Tag votes describe level demands, not player ability; inferred strengths and gaps must be shown with confidence and sample coverage. Any optional language model may explain or compare the ranked candidates but must never invent level IDs.
+
+Feedback is applied in distinct ways: played/completed marks update only the in-memory profile; disliked levels are excluded; liked levels receive a small ranking bonus; explicit ranking adjustments are added directly to fit scores. Too-easy/too-hard feedback contributes a bounded per-skill correction through normalized GDDL tag shares. Each observation is capped at half a GDDL rating point and shrunk toward zero with sparse evidence. Field-level updates preserve previously entered feedback.
 
 The three lanes have different roles:
 
@@ -70,6 +73,7 @@ The three lanes have different roles:
 - Never upload the save file or derived player profile.
 - The opt-in `--include-completed` flag sends individual completed level IDs to GDDL as metadata lookups; the service can see those queried IDs.
 - The independent `--include-discovery` flag sends only generic public search parameters and does not access the local save.
-- Keep downloaded public metadata separate from private player data. The local `data/` cache is excluded from Git.
+- Keep downloaded public metadata separate from private player data. The local `data/` cache and SQLite feedback database are excluded from Git.
+- Feedback stays on the device; it is not included in GDDL/GDDP requests, the save file, or any upload.
 - Any future Geode telemetry export must be explicit, local, and user-controlled by default.
 - Never commit `.dat` saves, profile exports, tokens, or user-generated telemetry.

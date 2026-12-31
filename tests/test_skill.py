@@ -131,3 +131,56 @@ def test_discovery_candidates_can_fill_all_three_lanes_without_duplicates():
         for lane in result.values()
         for item in lane
     } == {"gddl_discovery"}
+
+
+
+def test_difficulty_feedback_calibrates_skill_tags_and_manual_feedback_reranks():
+    from gdnext.skill import build_feedback_skill_adjustments
+
+    feedback = {
+        100: {"difficulty": "too_easy"},
+        200: {"difficulty": "too_hard"},
+    }
+    catalog = {
+        "100": {"tags": {"wave": 1.0}},
+        "200": {"tags": {"ship": 1.0}},
+    }
+    adjustments = build_feedback_skill_adjustments(feedback, catalog)
+    assert adjustments["wave"] > 0
+    assert adjustments["ship"] < 0
+    assert abs(adjustments["wave"]) <= 0.5
+    assert abs(adjustments["ship"]) <= 0.5
+
+    save = {"online_completed_ids": [1], "played_online_ids": [1]}
+    tiers = [
+        {"name": "Beginner", "required_levels": 2, "level_ids": [1, 2]},
+        {"name": "Bronze", "required_levels": 1, "level_ids": [3, 4, 5]},
+        {"name": "Silver", "required_levels": 1, "level_ids": [6]},
+    ]
+    records = {
+        "1": {"rating": 10.0, "tags": {"wave": 1.0}},
+        "2": {"rating": 10.0, "tags": {"wave": 1.0}},
+        "3": {"name": "Excluded", "rating": 10.5, "rating_count": 10, "tags": {"wave": 1.0}},
+        "4": {"name": "Manual boost", "rating": 10.5, "rating_count": 10, "tags": {"wave": 1.0}},
+        "5": {"name": "Ordinary", "rating": 10.5, "rating_count": 10, "tags": {"wave": 1.0}},
+    }
+    skill_profile = {
+        "overall_rating": 10.0,
+        "skills": {
+            "wave": {"estimated_rating": 10.0, "relative_to_overall": 0.0, "confidence": 0.5},
+        },
+    }
+    result = build_skill_recommendations(
+        save,
+        tiers,
+        records,
+        skill_profile,
+        feedback={
+            3: {"preference": "disliked"},
+            4: {"adjustment": 12},
+        },
+    )
+    stretch = result["stretch"]
+    assert [item["level_id"] for item in stretch] == [4, 5]
+    assert stretch[0]["feedback_adjustment"] == 12
+    assert stretch[0]["fit_score"] > stretch[1]["fit_score"]

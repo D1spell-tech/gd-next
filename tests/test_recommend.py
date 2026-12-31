@@ -42,3 +42,24 @@ def test_progression_priority_ids_cover_current_and_next_two_tiers():
     assert get_progression_priority_ids(silver_profile, tiers) == [
         30, 31, 40, 41,
     ]
+
+
+
+def test_baseline_feedback_excludes_disliked_and_prioritizes_manual_adjustments():
+    profile = {"online_completed_ids": [], "played_online_ids": []}
+    tiers = [
+        {"name": "Beginner", "required_levels": 1, "level_ids": [1, 2, 3, 4]},
+        {"name": "Bronze", "required_levels": 1, "level_ids": [5]},
+        {"name": "Silver", "required_levels": 1, "level_ids": [6]},
+    ]
+    feedback = {
+        1: {"preference": "disliked"},
+        2: {"adjustment": 8},
+        3: {"preference": "liked"},
+    }
+    result = build_recommendations(profile, tiers, limit=5, feedback=feedback)
+
+    comfort = result["recommendations"]["comfort"]
+    assert [item["level_id"] for item in comfort] == [2, 3, 4]
+    assert comfort[0]["feedback_adjustment"] == 8
+    assert comfort[1]["feedback_adjustment"] == 2

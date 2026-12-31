@@ -128,6 +128,59 @@ def build_skill_profile(
     }
 
 
+def build_feedback_skill_adjustments(
+    feedback: dict[int, dict[str, Any]],
+    gddl_levels: dict[str, dict[str, Any]],
+) -> dict[str, float]:
+    """Infer conservative per-tag nudges from too-easy/too-hard feedback.
+
+    Each level contributes at most half a GDDL rating point, distributed by
+    normalized community tag shares. Evidence is shrunk toward zero, so sparse
+    observations cannot dominate the skill profile.
+    """
+    totals: dict[str, float] = {}
+    weights: dict[str, float] = {}
+    for raw_id, record in feedback.items():
+        if not isinstance(record, dict):
+            continue
+        difficulty = record.get("difficulty")
+        delta = 0.5 if difficulty == "too_easy" else -0.5 if difficulty == "too_hard" else 0.0
+        if not delta:
+            continue
+        try:
+            level_id = int(raw_id)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        level = gddl_levels.get(str(level_id))
+        tags = level.get("tags") if isinstance(level, dict) else None
+        if not isinstance(tags, dict):
+            continue
+        clean: dict[str, float] = {}
+        for tag, raw_weight in tags.items():
+            if tag not in TAG_LABELS:
+                continue
+            try:
+                weight = float(raw_weight)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(weight) and weight > 0:
+                clean[str(tag)] = weight
+        total = sum(clean.values())
+        if total <= 0:
+            continue
+        for tag, raw_weight in clean.items():
+            share = raw_weight / total
+            totals[tag] = totals.get(tag, 0.0) + delta * share
+            weights[tag] = weights.get(tag, 0.0) + share
+
+    adjustments: dict[str, float] = {}
+    for tag, weight in weights.items():
+        observed = totals[tag] / weight
+        confidence = 1.0 - math.exp(-weight / 2.0)
+        adjustments[tag] = round(max(-0.5, min(0.5, observed * confidence)), 3)
+    return adjustments
+
+
 def build_skill_recommendations(
     save_profile: dict[str, Any],
     tiers: list[dict[str, Any]],
@@ -135,6 +188,7 @@ def build_skill_recommendations(
     skill_profile: dict[str, Any],
     limit: int = 5,
     discovery_level_ids: list[int] | None = None,
+    feedback: dict[int, dict[str, Any]] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """Rank curated and discovered GDDL candidates by estimated per-tag difficulty fit.
 
@@ -144,6 +198,13 @@ def build_skill_recommendations(
     """
     overall = skill_profile.get("overall_rating")
     skills: dict[str, dict[str, Any]] = skill_profile.get("skills", {})
+    feedback = feedback or {}
+    disliked = {
+        int(level_id)
+        for level_id, record in feedback.items()
+        if isinstance(record, dict) and record.get("preference") == "disliked"
+    }
+    feedback_skill_adjustments = build_feedback_skill_adjustments(feedback, gddl_levels)
     if overall is None or not skills:
         return {"comfort": [], "stretch": [], "reach": []}
 
@@ -194,7 +255,7 @@ def build_skill_recommendations(
                 seen_candidates.add(level_id)
 
         for level_id, tier_name, source in candidate_specs:
-            if level_id in played:
+            if level_id in played or level_id in disliked:
                 continue
             record = gddl_levels.get(str(level_id))
             if not isinstance(record, dict) or not record.get("available", True):
@@ -222,10 +283,16 @@ def build_skill_recommendations(
             capacity = 0.0
             confidence = 0.0
             weak_focus = 0.0
+            feedback_offset = 0.0
             for tag, weight in normalized_tags.items():
                 observed = skills.get(tag)
                 if observed:
-                    capacity += weight * float(observed["estimated_rating"])
+                    adjusted_skill_rating = (
+                        float(observed["estimated_rating"])
+                        + feedback_skill_adjustments.get(tag, 0.0)
+                    )
+                    capacity += weight * adjusted_skill_rating
+                    feedback_offset += weight * feedback_skill_adjustments.get(tag, 0.0)
                     confidence += weight * float(observed["confidence"])
                     weak_focus += (
                         weight
@@ -233,7 +300,9 @@ def build_skill_recommendations(
                         * float(observed["confidence"])
                     )
                 else:
-                    capacity += weight * float(overall)
+                    adjusted_skill_rating = float(overall) + feedback_skill_adjustments.get(tag, 0.0)
+                    capacity += weight * adjusted_skill_rating
+                    feedback_offset += weight * feedback_skill_adjustments.get(tag, 0.0)
 
             gap = level_rating - capacity
             lane_fit_scores = {}
@@ -247,6 +316,17 @@ def build_skill_recommendations(
             if source == "gddl_discovery" and lane != best_lane:
                 continue
             fit = lane_fit_scores[lane]
+            feedback_record = feedback.get(level_id, {})
+            if not isinstance(feedback_record, dict):
+                feedback_record = {}
+            try:
+                manual_adjustment = int(feedback_record.get("adjustment") or 0)
+            except (TypeError, ValueError, OverflowError):
+                manual_adjustment = 0
+            manual_adjustment = max(-25, min(25, manual_adjustment))
+            if feedback_record.get("preference") == "liked":
+                manual_adjustment += 2
+            fit += manual_adjustment
             try:
                 rating_count = max(0, int(record.get("rating_count") or 0))
             except (TypeError, ValueError, OverflowError):
@@ -274,6 +354,10 @@ def build_skill_recommendations(
                 reason += " Emphasizes comparatively less demonstrated skills: " + ", ".join(focus_tags[:3]) + "."
             if confidence_label == "low":
                 reason += " Skill-match confidence is low because these tags have little completion evidence."
+            if abs(feedback_offset) >= 0.01:
+                reason += f" Your difficulty feedback shifts the estimated skill fit by {feedback_offset:+.2f} GDDL points."
+            if manual_adjustment:
+                reason += f" Manual ranking adjustment: {manual_adjustment:+d} fit points."
 
             candidates.append({
                 "level_id": level_id,
@@ -286,6 +370,8 @@ def build_skill_recommendations(
                 "estimated_skill_capacity": round(capacity, 3),
                 "difficulty_gap": round(gap, 3),
                 "fit_score": round(fit, 2),
+                "feedback_adjustment": manual_adjustment,
+                "feedback_skill_offset": round(feedback_offset, 3),
                 "skill_match_confidence": round(confidence, 3),
                 "confidence": confidence_label,
                 "tags": top_tags,

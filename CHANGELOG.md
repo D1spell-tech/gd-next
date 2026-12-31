@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — Local player feedback
+
+- Added local SQLite storage for played/completed status, difficulty feedback, preferences, private notes, and ranking adjustments.
+- Added `gdnext feedback set/show/list/clear`; partial updates preserve fields not explicitly changed.
+- Merged manually marked played/completed levels into the in-memory profile without writing to the Geometry Dash save.
+- Excluded disliked levels and applied liked/manual ranking adjustments to baseline and personalized recommendations.
+- Added evidence-shrunk per-skill nudges from too-easy/too-hard feedback.
+- Added tests for storage, validation, profile merging, exclusions, and ranking behavior.
+
 ## 0.2.3 — Catalog verification and GDDL discovery
 
 - Added `gdnext verify-cache` to audit unique GDDP IDs, fresh/rated/tagged coverage, and candidate coverage across Comfort / Stretch / Reach.

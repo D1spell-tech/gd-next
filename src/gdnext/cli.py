@@ -9,6 +9,15 @@ from pathlib import Path
 from typing import Any
 
 from .audit import build_catalog_audit
+from .feedback import (
+    FeedbackError,
+    delete_feedback,
+    get_feedback,
+    list_feedback,
+    load_feedback_map,
+    merge_feedback_into_profile,
+    set_feedback,
+)
 from .catalog import CatalogError, load_main_tiers, sync_catalog
 from .gddl import (
     GDDLClient,
@@ -67,6 +76,8 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
         if args.include_completed:
             save_path = Path(args.save).expanduser() if args.save else default_save_path()
             player_profile = extract_profile(load_save(save_path))
+            manual_feedback = load_feedback_map(_feedback_database(data_dir))
+            player_profile = merge_feedback_into_profile(player_profile, manual_feedback)
             completed_ids = player_profile["online_completed_ids"]
             current_index = get_current_tier_index(player_profile, tiers)
             priority_ids = get_progression_priority_ids(player_profile, tiers, lookahead=2)
@@ -75,8 +86,8 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
                 for tier in tiers[current_index : min(len(tiers), current_index + 3)]
             ]
             print(
-                f"Using {len(completed_ids)} completed online level IDs from the local save "
-                f"({save_path}). Individual IDs are sent to GDDL for metadata lookups; the save is not uploaded.",
+                f"Using {len(completed_ids)} completed online level IDs from the save and local feedback "
+                f"({save_path}). Individual IDs are sent to GDDL for metadata lookups; neither local file is uploaded.",
                 flush=True,
             )
             print(
@@ -141,14 +152,105 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
     return 0
 
 
+def _feedback_database(data_dir: Path) -> Path:
+    return data_dir / "feedback.sqlite3"
+
+
+def _format_feedback(record: dict[str, Any]) -> str:
+    return (
+        f"ID {record['level_id']} | status={record.get('status') or '—'} | "
+        f"difficulty={record.get('difficulty') or '—'} | "
+        f"preference={record.get('preference') or '—'} | "
+        f"adjustment={record.get('adjustment', 0):+d}"
+    )
+
+
+def command_feedback_set(args: argparse.Namespace) -> int:
+    fields: dict[str, Any] = {}
+    if args.status is not None:
+        fields["status"] = None if args.status == "clear" else args.status
+    if args.difficulty is not None:
+        fields["difficulty"] = None if args.difficulty == "clear" else args.difficulty.replace("-", "_")
+    if args.preference is not None:
+        fields["preference"] = None if args.preference == "clear" else args.preference
+    if args.adjustment is not None:
+        fields["adjustment"] = args.adjustment
+    if args.note is not None:
+        fields["note"] = args.note or None
+    if args.clear_note:
+        fields["note"] = None
+    if not fields:
+        print("ERROR: specify at least one field to update.", file=sys.stderr)
+        return 2
+    try:
+        record = set_feedback(_feedback_database(Path(args.data_dir)), args.level_id, fields)
+    except FeedbackError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    if record is None:
+        print(f"Feedback for level {args.level_id} is now empty and was removed.")
+    else:
+        print("Feedback saved locally:")
+        print(f"  {_format_feedback(record)}")
+        if record.get("note"):
+            print(f"  note: {record['note']}")
+    return 0
+
+
+def command_feedback_show(args: argparse.Namespace) -> int:
+    try:
+        record = get_feedback(_feedback_database(Path(args.data_dir)), args.level_id)
+    except FeedbackError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    if record is None:
+        print(f"No feedback stored for level {args.level_id}.")
+        return 0
+    print(_format_feedback(record))
+    print(f"Updated: {record['updated_at']}")
+    if record.get("note"):
+        print(f"Note: {record['note']}")
+    return 0
+
+
+def command_feedback_list(args: argparse.Namespace) -> int:
+    try:
+        records = list_feedback(_feedback_database(Path(args.data_dir)), args.limit)
+    except FeedbackError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    if not records:
+        print("No player feedback stored yet.")
+        return 0
+    print(f"Local feedback records: {len(records)}")
+    for record in records:
+        print(f"  {_format_feedback(record)}")
+    return 0
+
+
+def command_feedback_clear(args: argparse.Namespace) -> int:
+    try:
+        deleted = delete_feedback(_feedback_database(Path(args.data_dir)), args.level_id)
+    except FeedbackError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    print(
+        f"Feedback for level {args.level_id} removed."
+        if deleted else f"No feedback existed for level {args.level_id}."
+    )
+    return 0
+
+
 def command_analyze(args: argparse.Namespace) -> int:
     save_path = Path(args.save).expanduser() if args.save else default_save_path()
     data_dir = Path(args.data_dir)
     try:
         save = load_save(save_path)
         profile = extract_profile(save)
+        feedback = load_feedback_map(_feedback_database(data_dir))
+        profile = merge_feedback_into_profile(profile, feedback)
         tiers = load_main_tiers(data_dir / "main-list.json")
-        baseline = build_recommendations(profile, tiers, limit=args.limit)
+        baseline = build_recommendations(profile, tiers, limit=args.limit, feedback=feedback)
 
         gddl_cache_path = data_dir / "gddl-levels.json"
         gddl_levels = load_gddl_catalog(gddl_cache_path) if gddl_cache_path.exists() else {}
@@ -157,7 +259,7 @@ def command_analyze(args: argparse.Namespace) -> int:
         personalized = (
             build_skill_recommendations(
                 profile, tiers, gddl_levels, skill_profile,
-                limit=args.limit, discovery_level_ids=discovery_ids,
+                limit=args.limit, discovery_level_ids=discovery_ids, feedback=feedback,
             )
             if skill_profile else {"comfort": [], "stretch": [], "reach": []}
         )
@@ -195,6 +297,13 @@ def command_analyze(args: argparse.Namespace) -> int:
         }
         result["personalized_recommendations"] = personalized
         result["catalog_audit"] = catalog_audit
+        result["feedback_summary"] = {
+            "records": len(feedback),
+            "played": sum(1 for item in feedback.values() if item.get("status") == "played"),
+            "completed": sum(1 for item in feedback.values() if item.get("status") == "completed"),
+            "disliked": sum(1 for item in feedback.values() if item.get("preference") == "disliked"),
+            "difficulty_rated": sum(1 for item in feedback.values() if item.get("difficulty")),
+        }
         result["personalized"] = personalized_ready
         if personalized_ready:
             merged_recommendations = {
@@ -218,7 +327,7 @@ def command_analyze(args: argparse.Namespace) -> int:
         else:
             result["recommendation_modes"] = {key: "gddp_baseline" for key in baseline["recommendations"]}
             result["method"] = baseline["method"]
-    except (SaveFileError, CatalogError, GDDLError) as exc:
+    except (SaveFileError, CatalogError, GDDLError, FeedbackError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
@@ -261,6 +370,12 @@ def command_analyze(args: argparse.Namespace) -> int:
             f"{lane_data['eligible_gddp_candidates']} fresh; "
             f"{lane_data['personalized_recommendations']} personalized"
         )
+    print(
+        f"Local feedback:       {result['feedback_summary']['records']} records "
+        f"({result['feedback_summary']['played']} played, "
+        f"{result['feedback_summary']['completed']} completed, "
+        f"{result['feedback_summary']['disliked']} excluded)"
+    )
     if skill_profile and skill_profile["overall_rating"] is not None:
         print(
             f"GDDL completed data:  {skill_profile['rated_completed_levels']} rated / "
@@ -330,6 +445,8 @@ def command_verify_cache(args: argparse.Namespace) -> int:
     data_dir = Path(args.data_dir)
     try:
         profile = extract_profile(load_save(save_path))
+        feedback = load_feedback_map(_feedback_database(data_dir))
+        profile = merge_feedback_into_profile(profile, feedback)
         tiers = load_main_tiers(data_dir / "main-list.json")
         gddl_path = data_dir / "gddl-levels.json"
         gddl_levels = load_gddl_catalog(gddl_path) if gddl_path.exists() else {}
@@ -338,7 +455,7 @@ def command_verify_cache(args: argparse.Namespace) -> int:
         recommendations = (
             build_skill_recommendations(
                 profile, tiers, gddl_levels, skill_profile,
-                discovery_level_ids=discovery_ids,
+                discovery_level_ids=discovery_ids, feedback=feedback,
             )
             if skill_profile and skill_profile.get("personalization_ready")
             else {"comfort": [], "stretch": [], "reach": []}
@@ -351,7 +468,7 @@ def command_verify_cache(args: argparse.Namespace) -> int:
             personalized_recommendations=recommendations,
             max_age_days=args.max_age_days,
         )
-    except (SaveFileError, CatalogError, GDDLError) as exc:
+    except (SaveFileError, CatalogError, GDDLError, FeedbackError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
@@ -449,6 +566,37 @@ def build_parser() -> argparse.ArgumentParser:
     analyze_parser.add_argument("--limit", type=int, default=5, choices=range(1, 21), metavar="1..20")
     analyze_parser.add_argument("--json", action="store_true", help="Print machine-readable JSON.")
     analyze_parser.set_defaults(func=command_analyze)
+
+    feedback_parser = subparsers.add_parser(
+        "feedback", help="Store and manage local per-level player feedback."
+    )
+    feedback_actions = feedback_parser.add_subparsers(dest="feedback_action", required=True)
+
+    feedback_set = feedback_actions.add_parser("set", help="Add or update one level's feedback.")
+    feedback_set.add_argument("level_id", type=int)
+    feedback_set.add_argument("--data-dir", type=Path, default=_default_data_dir())
+    feedback_set.add_argument("--status", choices=("played", "completed", "clear"))
+    feedback_set.add_argument("--difficulty", choices=("too-easy", "about-right", "too-hard", "clear"))
+    feedback_set.add_argument("--preference", choices=("liked", "disliked", "clear"))
+    feedback_set.add_argument("--adjustment", type=int, choices=range(-25, 26), metavar="-25..25")
+    feedback_set.add_argument("--note", help="Optional private note, up to 500 characters.")
+    feedback_set.add_argument("--clear-note", action="store_true", help="Remove the stored note.")
+    feedback_set.set_defaults(func=command_feedback_set)
+
+    feedback_show = feedback_actions.add_parser("show", help="Show feedback for one level.")
+    feedback_show.add_argument("level_id", type=int)
+    feedback_show.add_argument("--data-dir", type=Path, default=_default_data_dir())
+    feedback_show.set_defaults(func=command_feedback_show)
+
+    feedback_list = feedback_actions.add_parser("list", help="List recent feedback records.")
+    feedback_list.add_argument("--data-dir", type=Path, default=_default_data_dir())
+    feedback_list.add_argument("--limit", type=int, default=50)
+    feedback_list.set_defaults(func=command_feedback_list)
+
+    feedback_clear = feedback_actions.add_parser("clear", help="Delete all feedback for one level.")
+    feedback_clear.add_argument("level_id", type=int)
+    feedback_clear.add_argument("--data-dir", type=Path, default=_default_data_dir())
+    feedback_clear.set_defaults(func=command_feedback_clear)
     return parser
 
 

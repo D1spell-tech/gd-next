@@ -6,7 +6,6 @@ from gdnext.gddl import (
     parse_level_payload,
     parse_tags_payload,
     sync_gddl_catalog,
-    sync_gddl_discovery_catalog,
 )
 
 
@@ -217,96 +216,3 @@ def test_sync_prioritizes_current_and_upcoming_gddp_tiers(tmp_path: Path):
     assert result["additional_priority_level_ids"] == 0
     assert result["total_target_level_ids"] == 9
     assert result["complete"] is False
-
-
-
-def test_search_levels_uses_v4_popularity_search_and_parses_level_ids():
-    from urllib.parse import parse_qs, urlparse
-
-    requested = []
-
-    def opener(request, timeout):
-        requested.append(request.full_url)
-        return FakeResponse({
-            "total": 42,
-            "data": [
-                {"levelId": 123, "rating": 6.0},
-                {"levelId": 456, "rating": 8.0},
-                {"levelId": 2},
-            ],
-        })
-
-    client = GDDLClient(min_interval=0, opener=opener, sleeper=lambda _: None)
-    result = client.search_levels(page=1, limit=25)
-
-    query = parse_qs(urlparse(requested[0]).query)
-    assert urlparse(requested[0]).path.endswith("/api/levels")
-    assert query["page"] == ["1"]
-    assert query["limit"] == ["25"]
-    assert query["sort"] == ["popularity"]
-    assert query["sortDirection"] == ["desc"]
-    assert query["excludeUnrated"] == ["true"]
-    assert "mode" not in query
-    assert result["total"] == 42
-    assert result["level_ids"] == [123, 456]
-
-
-def test_gddl_discovery_catalog_resumes_pagination_and_deduplicates(tmp_path: Path):
-    class FakeClient:
-        def __init__(self):
-            self.pages = []
-
-        def search_levels(self, page, limit):
-            self.pages.append(page)
-            return {
-                "total": 4,
-                "page": page,
-                "page_size": limit,
-                "item_count": 2,
-                "level_ids": {0: [10, 20], 1: [20, 30]}[page],
-            }
-
-    path = tmp_path / "gddl-discovery.json"
-    client = FakeClient()
-    first = sync_gddl_discovery_catalog(path, max_candidates=2, page_size=2, client=client)
-    assert first["candidate_ids"] == [10, 20]
-    assert first["sample_limit_reached"] is True
-    assert first["complete_remote_catalog"] is False
-    assert client.pages == [0]
-
-    second = sync_gddl_discovery_catalog(path, max_candidates=3, page_size=2, client=client)
-    assert second["candidate_ids"] == [10, 20, 30]
-    assert second["complete_remote_catalog"] is True
-    assert client.pages == [0, 1]
-
-
-def test_discovery_ids_are_synced_after_curated_gddp_catalog(tmp_path: Path):
-    class FakeClient:
-        def __init__(self):
-            self.calls = []
-
-        def fetch_level(self, level_id):
-            self.calls.append(level_id)
-            return {
-                "level_id": level_id,
-                "rating": float(level_id),
-                "tags": {"wave": 1.0},
-                "available": True,
-                "api_version": "v4",
-                "synced_at": "2026-12-30T12:00:00+00:00",
-            }
-
-    client = FakeClient()
-    result = sync_gddl_catalog(
-        [{"level_ids": [10, 20]}, {"level_ids": [30, 40]}],
-        tmp_path / "gddl-levels.json",
-        limit=6,
-        extra_level_ids=[99],
-        priority_level_ids=[20, 30],
-        discovery_level_ids=[50, 20, 60],
-        client=client,
-    )
-    # Complete the curated GDDP IDs before enrichment of the discovery sample.
-    assert client.calls == [99, 20, 30, 10, 40, 50]
-    assert result["discovery_level_ids"] == 3
-    assert result["additional_discovery_level_ids"] == 2

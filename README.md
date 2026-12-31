@@ -2,7 +2,7 @@
 
 **GD Next** is a Python-based Geometry Dash profile analyzer and adaptive level recommender. It combines player data from a local game save with online public progression catalogs, ratings, and community skill tags.
 
-Version `0.2.3` is currently a command-line prototype. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
+Version `0.3.0` is currently a command-line prototype. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
 
 ## Why this project exists
 
@@ -29,6 +29,9 @@ The recommender has three lanes:
 - With `--include-completed`, syncs completed levels first, then prioritizes the current GDDP tier and the next two tiers before the remaining catalog.
 - With `--include-discovery`, searches GDDL's public rated solo-level catalog by popularity, stores a resumable bounded sample (250 IDs by default), and considers candidates outside GDDP in all three personalized lanes.
 - `gdnext verify-cache` reports unique GDDP cache completeness and the available/rated/tagged coverage of Comfort, Stretch, and Reach.
+- Stores per-level player feedback in local SQLite: played/completed status, difficulty, preference, notes, and manual ranking adjustments.
+- Partial feedback updates preserve other fields; feedback can be shown, listed, or cleared through the CLI.
+- Merges manual played/completed marks into the in-memory profile without modifying the Geometry Dash save; disliked levels are excluded from recommendations.
 - Builds per-skill estimates from the GDDL ratings of completed levels and their normalized community tag-vote shares. Sparse skill evidence is shrunk toward the player's overall rating.
 - Ranks **Comfort**, **Stretch**, and **Reach** candidates by the gap between each candidate's GDDL rating and the player's estimated ability in the candidate's tagged skill mix.
 - Explains the score and exposes a low/medium/high skill-match confidence label.
@@ -111,6 +114,33 @@ Machine-readable output:
 gdnext analyze --json
 ```
 
+### Player feedback
+
+Mark a level as played or completed:
+
+```powershell
+gdnext feedback set 123456 --status played
+gdnext feedback set 123456 --status completed
+```
+
+Add difficulty and preference feedback:
+
+```powershell
+gdnext feedback set 123456 --difficulty too-hard --preference liked
+gdnext feedback set 123456 --preference disliked
+gdnext feedback set 123456 --adjustment 8 --note "show similar levels higher"
+```
+
+Inspect or remove feedback:
+
+```powershell
+gdnext feedback show 123456
+gdnext feedback list
+gdnext feedback clear 123456
+```
+
+Difficulty values are `too-easy`, `about-right`, and `too-hard`; preferences are `liked` and `disliked`. Manual ranking adjustments are integers from -25 to +25. Disliked levels are excluded, liked levels receive a small bonus, and explicit adjustments are added directly. Difficulty feedback nudges estimated skill fit by at most 0.5 GDDL rating points and is shrunk toward zero with sparse evidence.
+
 The analyzer only reads the save. It does not write to the Geometry Dash directory.
 
 ## Related existing functionality
@@ -151,10 +181,10 @@ The project intentionally does not depend on the GDBrowser proxy for core data. 
 
 ### 0.3 — Personal feedback
 
-- [ ] Mark a recommendation as played, completed, too easy, too hard, or disliked
-- [ ] Store user feedback in local SQLite
-- [ ] Re-rank candidates using feedback and recency
-- [ ] Preserve manual overrides and exclusions
+- [x] Mark a recommendation as played, completed, too easy, too hard, or disliked
+- [x] Store user feedback in local SQLite
+- [x] Re-rank candidates using feedback
+- [x] Preserve manual overrides and exclusions
 
 ### 0.4 — Desktop interface
 
@@ -181,7 +211,7 @@ python -m pytest
 
 ## Privacy
 
-GD Next is designed as a connected desktop client, not a hosted web service. It contacts GitHub's raw-content host when you run `sync-catalog` and `gdladder.com` when you run `sync-gddl`. By default, GDDL lookups cover the public GDDP candidate IDs. The opt-in `--include-completed` option sends individual completed level IDs as GDDL metadata lookups and prioritizes public GDDP candidates in the current and next two tiers. The separate `--include-discovery` option makes generic public GDDL search requests for popular rated solo demons; it does not read or send the local save. The GDDL service can observe requested IDs, but never receives the save file, username, attempt totals, derived skill profile, or recommendations. The `data/` directory is ignored by Git. Do not commit save files, exported profile data, API keys, or personal telemetry.
+GD Next is designed as a connected desktop client, not a hosted web service. It contacts GitHub's raw-content host when you run `sync-catalog` and `gdladder.com` when you run `sync-gddl`. By default, GDDL lookups cover the public GDDP candidate IDs. The opt-in `--include-completed` option sends individual completed level IDs as GDDL metadata lookups and prioritizes public GDDP candidates in the current and next two tiers. The separate `--include-discovery` option makes generic public GDDL search requests for popular rated solo demons; it does not read or send the local save. The GDDL service can observe requested IDs, but never receives the save file, username, attempt totals, derived skill profile, or recommendations. The `data/` directory is ignored by Git. The SQLite feedback database (`data/feedback.sqlite3`) stays on the device and is never sent over the network. Do not commit save files, exported profile data, API keys, or personal telemetry.
 
 The current save-import workflow does not require Geometry Dash account credentials or an OAuth login. Private player data stays on the device; only public catalog lookups and the explicitly requested completed-level ID lookups use the network.
 

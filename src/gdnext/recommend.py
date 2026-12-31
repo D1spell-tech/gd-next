@@ -39,7 +39,10 @@ def get_progression_priority_ids(
 
 
 def build_recommendations(
-    profile: dict[str, Any], tiers: list[dict[str, Any]], limit: int = 5
+    profile: dict[str, Any],
+    tiers: list[dict[str, Any]],
+    limit: int = 5,
+    feedback: dict[int, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Create finish/comfort/stretch/reach suggestions from local save data.
 
@@ -50,6 +53,23 @@ def build_recommendations(
     played = set(profile.get("played_online_ids", [])) | completed
     progress = profile.get("best_progress", {})
     progress = {int(key): int(value) for key, value in progress.items()}
+    feedback = feedback or {}
+    disliked = {
+        int(level_id)
+        for level_id, record in feedback.items()
+        if isinstance(record, dict) and record.get("preference") == "disliked"
+    }
+
+    def rank_adjustment(level_id: int) -> int:
+        record = feedback.get(level_id, {})
+        if not isinstance(record, dict):
+            return 0
+        try:
+            manual = int(record.get("adjustment") or 0)
+        except (TypeError, ValueError, OverflowError):
+            manual = 0
+        manual = max(-25, min(25, manual))
+        return manual + (2 if record.get("preference") == "liked" else 0)
 
     tier_counts = [
         sum(1 for level_id in tier["level_ids"] if level_id in completed)
@@ -62,6 +82,7 @@ def build_recommendations(
             "level_id": level_id,
             "tier": tier["name"],
             "best_progress": progress.get(level_id, 0),
+            "feedback_adjustment": rank_adjustment(level_id),
             "reason": reason,
             "game_search_hint": f"Search this Level ID in Geometry Dash: {level_id}",
         }
@@ -70,11 +91,13 @@ def build_recommendations(
     for tier in tiers:
         for level_id in tier["level_ids"]:
             percent = progress.get(level_id, 0)
-            if level_id not in completed and 35 <= percent < 100:
+            if level_id not in completed and level_id not in disliked and 35 <= percent < 100:
                 finish_candidates.append(level_record(
                     level_id, tier, "You have already made progress here; consider finishing it first."
                 ))
-    finish_candidates.sort(key=lambda item: (-item["best_progress"], item["level_id"]))
+    finish_candidates.sort(key=lambda item: (
+        -item["best_progress"], -item["feedback_adjustment"], item["level_id"],
+    ))
 
     def fresh_from_tier(index: int, reason: str) -> list[dict[str, Any]]:
         if index < 0 or index >= len(tiers):
@@ -83,8 +106,11 @@ def build_recommendations(
         candidates = [
             level_record(level_id, tier, reason)
             for level_id in tier["level_ids"]
-            if level_id not in played and progress.get(level_id, 0) < 35
+            if level_id not in played
+            and level_id not in disliked
+            and progress.get(level_id, 0) < 35
         ]
+        candidates.sort(key=lambda item: -item["feedback_adjustment"])
         return candidates[:limit]
 
     comfort = fresh_from_tier(current_index, "An unbeaten level from your current GDDP tier.")
