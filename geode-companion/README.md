@@ -53,4 +53,11 @@ The Geode CLI must have installed the matching SDK and configured `GEODE_SDK` in
 
 This companion is licensed under **GNU General Public License v3.0 only (GPL-3.0-only)**. See the repository-root `LICENSE` file.
 
-The Windows and Android 64-bit `.geode` packages are produced by the [Geode companion GitHub Actions workflow](https://github.com/D1spell-tech/gd-next/actions/workflows/geode-companion.yml). Download the corresponding artifact from a successful run.
+## Downloads
+
+Prebuilt packages are attached to the [latest GD Next Telemetry release](https://github.com/D1spell-tech/gd-next/releases/latest):
+
+- [Windows x64](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-windows.geode)
+- [Android 64-bit](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-android64.geode)
+
+Download the matching package and install it through Geode's file-install flow. Collection remains disabled until `Enable attempt telemetry` is explicitly enabled in the mod settings.

@@ -233,6 +233,8 @@ gdnext telemetry import "C:\path\to\saved.json"
 
 The mod does not read or modify `CCGameManager.dat`, makes no network requests, and never uploads attempt history. Turning off the main setting stops new collection. Previously recorded data remains in the mod's own save file until removed through Geode's mod-data controls.
 
+Prebuilt packages: [Windows x64](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-windows.geode) · [Android 64-bit](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-android64.geode).
+
 ### 0.5 — Optional telemetry companion
 
 - [x] Import Practice Coach v1 `saved.json` into a separate local SQLite archive

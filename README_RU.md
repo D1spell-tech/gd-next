@@ -210,6 +210,8 @@ gdnext telemetry import "C:\путь\к\saved.json"
 
 Мод не читает и не изменяет `CCGameManager.dat`, не выполняет сетевые запросы и не передаёт историю попыток. Для отключения сбора выключите главный переключатель. Ранее собранные данные останутся в сохранении самого мода, пока пользователь не удалит их через управление данными Geode.
 
+Готовые сборки: [Windows x64](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-windows.geode) · [Android 64-bit](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-android64.geode).
+
 ### 0.5 — дополнительная телеметрия
 
 - [x] Локальный импорт Practice Coach v1 `saved.json` в отдельную SQLite-базу.

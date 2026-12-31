@@ -1,7 +1,9 @@
-name: Build Geode companion
+name: Build and publish Geode companion
 
 on:
   push:
+    branches:
+      - main
     paths:
       - "geode-companion/**"
       - ".github/workflows/geode-companion.yml"
@@ -33,3 +35,48 @@ jobs:
           target: ${{ matrix.target }}
           sdk: given
           upload: true
+
+  publish:
+    name: Publish Geode packages
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read mod version
+        id: meta
+        shell: bash
+        run: echo "version=$(jq -r '.version' geode-companion/mod.json)" >> "$GITHUB_OUTPUT"
+      - name: Download platform builds
+        uses: actions/download-artifact@v8
+        with:
+          pattern: geode-build-*
+          path: release-downloads
+          merge-multiple: false
+      - name: Prepare release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          windows_file="$(find release-downloads/geode-build-win -type f -name '*.geode' -print -quit)"
+          android_file="$(find release-downloads/geode-build-android64 -type f -name '*.geode' -print -quit)"
+          test -n "$windows_file"
+          test -n "$android_file"
+          cp "$windows_file" release/gdnext-telemetry-windows.geode
+          cp "$android_file" release/gdnext-telemetry-android64.geode
+          sha256sum release/*.geode
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: gdnext-telemetry-v${{ steps.meta.outputs.version }}
+          name: GD Next Telemetry v${{ steps.meta.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          draft: false
+          prerelease: false
+          files: |
+            release/gdnext-telemetry-windows.geode
+            release/gdnext-telemetry-android64.geode
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
