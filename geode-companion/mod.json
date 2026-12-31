@@ -1,12 +1,12 @@
 {
-    "geode": "5.11.2",
+    "geode": "6.2.0",
     "gd": {
-        "win": "2.2081",
-        "android": "2.2081"
+        "win": "2.2091",
+        "android": "2.2091"
     },
     "id": "d1spell.gdnext-telemetry",
     "name": "GD Next Telemetry",
-    "version": "v0.1.1",
+    "version": "v0.1.2",
     "developer": "D1spell-tech",
     "description": "Optional local attempt telemetry for GD Next. Collection is disabled until the player explicitly enables it.",
     "repository": "https://github.com/D1spell-tech/gd-next",

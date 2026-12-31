@@ -2,6 +2,17 @@
 
 This is an optional Geode mod for GD Next. It records attempt-level information locally and writes it into the mod's own Geode save data.
 
+## Supported versions
+
+The release workflow builds separate packages for each supported Geometry Dash / Geode combination:
+
+| Geometry Dash | Geode SDK | Windows x64 | Android 64-bit |
+|---|---|---|---|
+| 2.2081 | 5.11.2 | Supported | Supported |
+| 2.2091 | 6.2.0 | Supported | Supported |
+
+Do not install a package for a different game version. Geode's version metadata is exact, and the SDK/API differs between major Geode generations. New game/Geode versions are added only after the matching Windows and Android builds pass CI. This is a maintained compatibility matrix, not a promise that every historical or future version works.
+
 ## Consent and privacy
 
 **Collection is disabled by default.** No attempt telemetry is collected or written until the player explicitly enables **Enable attempt telemetry** in the mod settings.
@@ -37,17 +48,7 @@ The save file contains the Geode wrapper key `stats`; GD Next supports that wrap
 
 ## Build
 
-The companion targets Geometry Dash **2.2081** on Windows and Android 64-bit and is built with the official **Geode 5.11.2 SDK**. The repository workflow builds both packages against this SDK; the mod is not declared compatible with 2.2091.
-
-For a local build, install the Geode CLI/SDK for the target platform and run the standard CMake configure/build commands from this directory:
-
-```powershell
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-```
-
-The Geode CLI must have installed the matching SDK and configured `GEODE_SDK` in the environment. The local CMake configure may need the target-specific preset supplied by your CLI installation.
-
+The CI workflow builds four packages independently: Windows x64 and Android 64-bit for both supported game versions. Each job writes exact `gd` and `geode` metadata before building against the corresponding official SDK.
 
 ## License
 
@@ -55,9 +56,11 @@ This companion is licensed under **GNU General Public License v3.0 only (GPL-3.0
 
 ## Downloads
 
-Prebuilt packages are attached to the [latest GD Next Telemetry release](https://github.com/D1spell-tech/gd-next/releases/latest):
+Open the [latest GD Next Telemetry release](https://github.com/D1spell-tech/gd-next/releases/latest) and select the package matching your platform and Geometry Dash version:
 
-- [Windows x64](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-windows.geode)
-- [Android 64-bit](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-android64.geode)
+- `gdnext-telemetry-win-gd2081.geode` — Windows, GD 2.2081 / Geode 5.11.2
+- `gdnext-telemetry-android64-gd2081.geode` — Android 64-bit, GD 2.2081 / Geode 5.11.2
+- `gdnext-telemetry-win-gd2091.geode` — Windows, GD 2.2091 / Geode 6.2.0
+- `gdnext-telemetry-android64-gd2091.geode` — Android 64-bit, GD 2.2091 / Geode 6.2.0
 
-Download the matching package and install it through Geode's file-install flow. Collection remains disabled until `Enable attempt telemetry` is explicitly enabled in the mod settings.
+The generic `gdnext-telemetry-windows.geode` and `gdnext-telemetry-android64.geode` assets point to the 2.2091 builds. Collection remains disabled until `Enable attempt telemetry` is explicitly enabled in the mod settings.

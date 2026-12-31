@@ -227,7 +227,7 @@ The project intentionally does not depend on the GDBrowser proxy for core data. 
 
 A separate mod lives in `geode-companion/`. It does not collect or write anything until the player explicitly enables `Enable attempt telemetry` in the mod settings. Collection is off by default. The companion writes attempt records to its own Geode `saved.json`, which can then be imported:
 
-The published companion build targets **Geometry Dash 2.2081** and **Geode 5.11.2** on Windows and Android 64-bit.
+The published companion now has separate builds for **Geometry Dash 2.2081 / Geode 5.11.2** and **Geometry Dash 2.2091 / Geode 6.2.0**, on Windows x64 and Android 64-bit. Select the asset matching both your game version and platform.
 
 ```powershell
 gdnext telemetry import "C:\path\to\saved.json"
@@ -235,7 +235,7 @@ gdnext telemetry import "C:\path\to\saved.json"
 
 The mod does not read or modify `CCGameManager.dat`, makes no network requests, and never uploads attempt history. Turning off the main setting stops new collection. Previously recorded data remains in the mod's own save file until removed through Geode's mod-data controls.
 
-Prebuilt packages: [Windows x64](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-windows.geode) · [Android 64-bit](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-android64.geode).
+Prebuilt packages: [latest Windows x64](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-windows.geode) · [latest Android 64-bit](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-android64.geode). Version-specific packages are listed in the [latest release](https://github.com/D1spell-tech/gd-next/releases/latest).
 
 ### 0.5 — Optional telemetry companion
 

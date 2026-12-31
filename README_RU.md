@@ -204,7 +204,7 @@ gdnext feedback clear 123456
 
 В репозиторий добавлен отдельный мод `geode-companion/`. Он ничего не собирает и не записывает, пока пользователь явно не включит `Enable attempt telemetry` в настройках мода. По умолчанию сбор выключен. Companion записывает попытки в собственный Geode `saved.json`, который затем можно импортировать:
 
-Опубликованная сборка рассчитана на **Geometry Dash 2.2081** и **Geode 5.11.2** для Windows и Android 64-bit.
+Теперь companion выпускается отдельными сборками для **Geometry Dash 2.2081 / Geode 5.11.2** и **Geometry Dash 2.2091 / Geode 6.2.0** на Windows x64 и Android 64-bit. Выбирай файл строго под свою версию игры и платформу.
 
 ```powershell
 gdnext telemetry import "C:\путь\к\saved.json"
@@ -212,7 +212,7 @@ gdnext telemetry import "C:\путь\к\saved.json"
 
 Мод не читает и не изменяет `CCGameManager.dat`, не выполняет сетевые запросы и не передаёт историю попыток. Для отключения сбора выключите главный переключатель. Ранее собранные данные останутся в сохранении самого мода, пока пользователь не удалит их через управление данными Geode.
 
-Готовые сборки: [Windows x64](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-windows.geode) · [Android 64-bit](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-android64.geode).
+Готовые сборки: [последняя Windows x64](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-windows.geode) · [последняя Android 64-bit](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-android64.geode). Файлы для конкретных версий перечислены в [последнем релизе](https://github.com/D1spell-tech/gd-next/releases/latest).
 
 ### 0.5 — дополнительная телеметрия
 

@@ -25,22 +25,49 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - id: win
+          - id: win-gd2081
             target: Win64
             os: windows-latest
-          - id: android64
+            gd: "2.2081"
+            sdk: "5.11.2"
+          - id: android64-gd2081
             target: Android64
             os: ubuntu-latest
+            gd: "2.2081"
+            sdk: "5.11.2"
+          - id: win-gd2091
+            target: Win64
+            os: windows-latest
+            gd: "2.2091"
+            sdk: "6.2.0"
+          - id: android64-gd2091
+            target: Android64
+            os: ubuntu-latest
+            gd: "2.2091"
+            sdk: "6.2.0"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - name: Set target compatibility metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq --arg gd "${{ matrix.gd }}" --arg sdk "${{ matrix.sdk }}" '.geode = $sdk | .gd.win = $gd | .gd.android = $gd' geode-companion/mod.json > geode-companion/mod.json.tmp
+          mv geode-companion/mod.json.tmp geode-companion/mod.json
       - name: Build Geode mod
+        id: build
         uses: geode-sdk/build-geode-mod@main
         with:
           path: geode-companion
           target: ${{ matrix.target }}
           sdk: given
-          combine: true
+      - name: Upload versioned package
+        uses: actions/upload-artifact@v7
+        with:
+          name: geode-build-${{ matrix.id }}
+          path: ${{ steps.build.outputs.build-output }}/*.geode
+          if-no-files-found: error
+          retention-days: 7
 
   publish:
     name: Publish Geode packages
@@ -68,12 +95,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          windows_file="$(find release-downloads/geode-build-win -type f -name '*.geode' -print -quit)"
-          android_file="$(find release-downloads/geode-build-android64 -type f -name '*.geode' -print -quit)"
-          test -n "$windows_file"
-          test -n "$android_file"
-          cp "$windows_file" release/gdnext-telemetry-windows.geode
-          cp "$android_file" release/gdnext-telemetry-android64.geode
+          for variant in win-gd2081 android64-gd2081 win-gd2091 android64-gd2091; do
+            file="$(find "release-downloads/geode-build-$variant" -type f -name '*.geode' -print -quit)"
+            test -n "$file"
+            cp "$file" "release/gdnext-telemetry-$variant.geode"
+          done
+          cp release/gdnext-telemetry-win-gd2091.geode release/gdnext-telemetry-windows.geode
+          cp release/gdnext-telemetry-android64-gd2091.geode release/gdnext-telemetry-android64.geode
           sha256sum release/*.geode
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
@@ -82,11 +110,19 @@ jobs:
           name: GD Next Telemetry v${{ steps.meta.outputs.version }}
           target_commitish: ${{ github.sha }}
           body: |
-            Compatibility: Geometry Dash 2.2081 and Geode 5.11.2.
-            Windows x64 and Android 64-bit packages are built against the matching Geode SDK.
+            Compatibility matrix:
+            - Geometry Dash 2.2081 / Geode 5.11.2: Windows x64 and Android 64-bit.
+            - Geometry Dash 2.2091 / Geode 6.2.0: Windows x64 and Android 64-bit.
+
+            Select the package matching both your Geometry Dash version and platform.
+            The generic Windows/Android64 assets are aliases for the 2.2091 builds.
           draft: false
           prerelease: false
           files: |
+            release/gdnext-telemetry-win-gd2081.geode
+            release/gdnext-telemetry-android64-gd2081.geode
+            release/gdnext-telemetry-win-gd2091.geode
+            release/gdnext-telemetry-android64-gd2091.geode
             release/gdnext-telemetry-windows.geode
             release/gdnext-telemetry-android64.geode
         env:
