@@ -30,6 +30,13 @@ from .gddl import (
 )
 from .recommend import build_recommendations, get_current_tier_index, get_progression_priority_ids
 from .skill import build_skill_profile, build_skill_recommendations
+from .telemetry import (
+    TelemetryError,
+    import_practice_coach_export,
+    load_telemetry_map,
+    merge_telemetry_into_profile,
+    summarize_telemetry,
+)
 from .savefile import SaveFileError, default_save_path, extract_profile, load_save
 
 
@@ -79,6 +86,8 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
             player_profile = extract_profile(load_save(save_path))
             manual_feedback = load_feedback_map(_feedback_database(data_dir))
             player_profile = merge_feedback_into_profile(player_profile, manual_feedback)
+            telemetry = load_telemetry_map(_telemetry_database(data_dir))
+            player_profile = merge_telemetry_into_profile(player_profile, telemetry)
             completed_ids = player_profile["online_completed_ids"]
             current_index = get_current_tier_index(player_profile, tiers)
             priority_ids = get_progression_priority_ids(player_profile, tiers, lookahead=2)
@@ -87,7 +96,7 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
                 for tier in tiers[current_index : min(len(tiers), current_index + 3)]
             ]
             print(
-                f"Using {len(completed_ids)} completed online level IDs from the save and local feedback "
+                f"Using {len(completed_ids)} completed online level IDs from the save, feedback and telemetry "
                 f"({save_path}). Individual IDs are sent to GDDL for metadata lookups; neither local file is uploaded.",
                 flush=True,
             )
@@ -130,7 +139,7 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
                 flush=True,
             ),
         )
-    except (CatalogError, GDDLError, SaveFileError, FeedbackError) as exc:
+    except (CatalogError, GDDLError, SaveFileError, FeedbackError, TelemetryError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
@@ -155,6 +164,77 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
 
 def _feedback_database(data_dir: Path) -> Path:
     return data_dir / "feedback.sqlite3"
+
+
+def _telemetry_database(data_dir: Path) -> Path:
+    return data_dir / "telemetry.sqlite3"
+
+
+def command_telemetry_import(args: argparse.Namespace) -> int:
+    try:
+        result = import_practice_coach_export(
+            args.file,
+            _telemetry_database(Path(args.data_dir)),
+        )
+    except TelemetryError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    print("Local practice telemetry imported:")
+    print(f"  Source:              {result['source']} v{result['schema_version']}")
+    print(f"  Levels:              {result['levels_seen']}")
+    print(f"  Attempt records:     {result['attempts_seen']}")
+    print(f"  New attempts:        {result['attempts_added']}")
+    print(f"  Already present:     {result['attempts_already_present']}")
+    print(f"  Already imported:    {'yes' if result['already_imported'] else 'no'}")
+    print(f"  Local database:      {_telemetry_database(Path(args.data_dir))}")
+    print("  Source export was read only; no data was uploaded.")
+    return 0
+
+
+def command_telemetry_summary(args: argparse.Namespace) -> int:
+    try:
+        telemetry = load_telemetry_map(_telemetry_database(Path(args.data_dir)))
+    except TelemetryError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    if args.level_id is not None:
+        telemetry = {
+            key: value for key, value in telemetry.items()
+            if int(value.get("level_id") or 0) == args.level_id
+        }
+    summary = summarize_telemetry(telemetry)
+    if not telemetry:
+        print("No matching local practice telemetry found.")
+        return 0
+
+    print("GD Next — local practice telemetry")
+    print("=" * 37)
+    print(f"Levels:              {summary['levels']}")
+    print(f"Lifetime attempts:   {summary['lifetime_attempts']}")
+    print(f"Retained attempts:   {summary['recorded_attempts']}")
+    print(f"Deaths recorded:     {summary['deaths']}")
+    print(f"Completions:         {summary['completions']}")
+    print(f"Abandoned runs:      {summary['abandons']}")
+    print(f"Practice attempts:   {summary['practice_attempts']}")
+    print("")
+    ordered = sorted(
+        telemetry.values(),
+        key=lambda item: (item["last_played_ms"], item["total_attempts"]),
+        reverse=True,
+    )
+    for record in ordered[:25]:
+        label = record["name"] or f"Level {record['level_id']}"
+        print(
+            f"{label} [{record['level_type']}:{record['level_id']}] — "
+            f"{record['total_attempts']} attempts, {record['deaths']} retained deaths, "
+            f"best {record['best_percent']:.1f}%"
+        )
+        for hotspot in record["hotspots"][:2]:
+            print(
+                f"  Hotspot {hotspot['start_percent']}-{hotspot['end_percent']}%: "
+                f"{hotspot['deaths']}/{hotspot['reached']} reaches"
+            )
+    return 0
 
 
 def _format_feedback(record: dict[str, Any]) -> str:
@@ -247,7 +327,7 @@ def command_analyze(args: argparse.Namespace) -> int:
     data_dir = Path(args.data_dir)
     try:
         result = analyze_save(save_path, data_dir, limit=args.limit)
-    except (SaveFileError, CatalogError, GDDLError, FeedbackError) as exc:
+    except (SaveFileError, CatalogError, GDDLError, FeedbackError, TelemetryError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
@@ -300,6 +380,13 @@ def command_analyze(args: argparse.Namespace) -> int:
         f"{result['feedback_summary']['completed']} completed, "
         f"{result['feedback_summary']['disliked']} excluded)"
     )
+    telemetry_summary = result["telemetry_summary"]
+    if telemetry_summary["levels"]:
+        print(
+            f"Practice history:     {telemetry_summary['levels']} levels, "
+            f"{telemetry_summary['lifetime_attempts']} attempts, "
+            f"{telemetry_summary['deaths']} retained deaths"
+        )
     if skill_profile and skill_profile["overall_rating"] is not None:
         print(
             f"GDDL completed data:  {skill_profile['rated_completed_levels']} rated / "
@@ -379,7 +466,7 @@ def command_gui(args: argparse.Namespace) -> int:
         raise
     try:
         return run_gui(save_path, args.data_dir, limit=args.limit)
-    except (SaveFileError, CatalogError, GDDLError, FeedbackError) as exc:
+    except (SaveFileError, CatalogError, GDDLError, FeedbackError, TelemetryError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
@@ -391,6 +478,8 @@ def command_verify_cache(args: argparse.Namespace) -> int:
         profile = extract_profile(load_save(save_path))
         feedback = load_feedback_map(_feedback_database(data_dir))
         profile = merge_feedback_into_profile(profile, feedback)
+        telemetry = load_telemetry_map(_telemetry_database(data_dir))
+        profile = merge_telemetry_into_profile(profile, telemetry)
         tiers = load_main_tiers(data_dir / "main-list.json")
         gddl_path = data_dir / "gddl-levels.json"
         gddl_levels = load_gddl_catalog(gddl_path) if gddl_path.exists() else {}
@@ -412,7 +501,7 @@ def command_verify_cache(args: argparse.Namespace) -> int:
             personalized_recommendations=recommendations,
             max_age_days=args.max_age_days,
         )
-    except (SaveFileError, CatalogError, GDDLError, FeedbackError) as exc:
+    except (SaveFileError, CatalogError, GDDLError, FeedbackError, TelemetryError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
@@ -516,6 +605,24 @@ def build_parser() -> argparse.ArgumentParser:
     gui_parser.add_argument("--data-dir", type=Path, default=_default_data_dir())
     gui_parser.add_argument("--limit", type=int, default=5, choices=range(1, 21), metavar="1..20")
     gui_parser.set_defaults(func=command_gui)
+
+    telemetry_parser = subparsers.add_parser(
+        "telemetry", help="Import and inspect local Geode / Practice Coach attempt history."
+    )
+    telemetry_actions = telemetry_parser.add_subparsers(dest="telemetry_action", required=True)
+    telemetry_import = telemetry_actions.add_parser(
+        "import", help="Import a Practice Coach v1 saved.json export into the local archive."
+    )
+    telemetry_import.add_argument("file", type=Path, help="Local Practice Coach saved.json export.")
+    telemetry_import.add_argument("--data-dir", type=Path, default=_default_data_dir())
+    telemetry_import.set_defaults(func=command_telemetry_import)
+
+    telemetry_summary = telemetry_actions.add_parser(
+        "summary", help="Show local attempt totals and death hotspots."
+    )
+    telemetry_summary.add_argument("--level-id", type=int, help="Filter to one numeric level ID.")
+    telemetry_summary.add_argument("--data-dir", type=Path, default=_default_data_dir())
+    telemetry_summary.set_defaults(func=command_telemetry_summary)
 
     feedback_parser = subparsers.add_parser(
         "feedback", help="Store and manage local per-level player feedback."

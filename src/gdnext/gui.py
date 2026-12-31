@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFrame,
+    QFileDialog,
     QHeaderView,
     QHBoxLayout,
     QInputDialog,
@@ -35,6 +36,7 @@ from .application import analyze_save
 from .catalog import load_main_tiers
 from .feedback import delete_feedback, load_feedback_map, set_feedback
 from .gddl import load_gddl_catalog, load_gddl_discovery_ids
+from .telemetry import TelemetryError, import_practice_coach_export
 
 
 class CatalogDialog(QDialog):
@@ -234,6 +236,8 @@ class MainWindow(QMainWindow):
 
         self.refresh_button = QPushButton("Refresh")
         self.catalog_button = QPushButton("Search catalog")
+        self.import_telemetry_button = QPushButton("Import practice data")
+        header.addWidget(self.import_telemetry_button)
         header.addWidget(self.catalog_button)
         header.addWidget(self.refresh_button)
         root.addLayout(header)
@@ -246,6 +250,7 @@ class MainWindow(QMainWindow):
 
         self.refresh_button.clicked.connect(self.refresh)
         self.catalog_button.clicked.connect(self.open_catalog)
+        self.import_telemetry_button.clicked.connect(self.import_telemetry)
         self.refresh()
 
     def refresh(self) -> None:
@@ -265,13 +270,20 @@ class MainWindow(QMainWindow):
         )
         feedback = report["feedback_summary"]
         cached = report["skill_catalog_coverage"]["cached_gddl_levels"]
+        telemetry = report["telemetry_summary"]
         self.status_label.setText(
             f"Local feedback: {feedback['records']} records. "
-            f"GDDL metadata cached: {cached}. Save and feedback database remain local."
+            f"Practice history: {telemetry['levels']} levels / "
+            f"{telemetry['lifetime_attempts']} attempts. "
+            f"GDDL metadata cached: {cached}. All personal data stays local."
         )
-        self._render_tabs(report["recommendations"])
+        self._render_tabs(report["recommendations"], report["telemetry_levels"])
 
-    def _render_tabs(self, recommendations: dict[str, list[dict[str, Any]]]) -> None:
+    def _render_tabs(
+        self,
+        recommendations: dict[str, list[dict[str, Any]]],
+        telemetry_levels: dict[str, dict[str, Any]],
+    ) -> None:
         self.tabs.clear()
         for label, key in self.TABS:
             scroll = QScrollArea()
@@ -288,6 +300,54 @@ class MainWindow(QMainWindow):
             layout.addStretch(1)
             scroll.setWidget(container)
             self.tabs.addTab(scroll, label)
+        self.tabs.addTab(self._telemetry_page(telemetry_levels), "Practice data")
+
+    def _telemetry_page(self, telemetry_levels: dict[str, dict[str, Any]]) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        container = QWidget()
+        layout = QVBoxLayout(container)
+        if not telemetry_levels:
+            empty = QLabel(
+                "No practice history imported yet. Use 'Import practice data' to load a "
+                "Practice Coach v1 saved.json file. The file stays local."
+            )
+            empty.setWordWrap(True)
+            layout.addWidget(empty)
+        records = sorted(
+            telemetry_levels.values(),
+            key=lambda item: (item["last_played_ms"], item["total_attempts"]),
+            reverse=True,
+        )
+        for record in records[:100]:
+            card = QFrame()
+            card.setFrameShape(QFrame.Shape.StyledPanel)
+            card_layout = QVBoxLayout(card)
+            name = record["name"] or f"Level {record['level_id']}"
+            heading = QLabel(f"{name}  ·  {record['level_type']}:{record['level_id']}")
+            heading.setStyleSheet("font-weight: 600;")
+            details = QLabel(
+                f"Attempts: {record['total_attempts']} lifetime / {record['recorded_attempts']} retained"
+                f"  ·  Deaths: {record['deaths']}"
+                f"  ·  Practice: {record['practice_attempts']}"
+                f"  ·  Best: {record['best_percent']:.1f}%"
+            )
+            details.setWordWrap(True)
+            card_layout.addWidget(heading)
+            card_layout.addWidget(details)
+            if record["hotspots"]:
+                hotspot_text = "; ".join(
+                    f"{item['start_percent']}-{item['end_percent']}% "
+                    f"({item['deaths']}/{item['reached']})"
+                    for item in record["hotspots"][:3]
+                )
+                hotspot_label = QLabel(f"Death hotspots: {hotspot_text}")
+                hotspot_label.setWordWrap(True)
+                card_layout.addWidget(hotspot_label)
+            layout.addWidget(card)
+        layout.addStretch(1)
+        scroll.setWidget(container)
+        return scroll
 
     def _recommendation_card(self, record: dict[str, Any]) -> QFrame:
         card = QFrame()
@@ -422,6 +482,40 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.warning(self, "Could not save note", str(exc))
             return
+        self.refresh()
+
+    def import_telemetry(self) -> None:
+        source_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Import local Practice Coach export",
+            "",
+            "Practice Coach export (saved.json);;JSON files (*.json)",
+        )
+        if not source_path:
+            return
+        answer = QMessageBox.question(
+            self,
+            "Import practice history",
+            "Import this file into GD Next's local telemetry database? "
+            "The source file and Geometry Dash save are only read; no data is uploaded.",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = import_practice_coach_export(
+                source_path, self.data_dir / "telemetry.sqlite3"
+            )
+        except TelemetryError as exc:
+            QMessageBox.warning(self, "Telemetry import failed", str(exc))
+            return
+        QMessageBox.information(
+            self,
+            "Practice history imported",
+            f"Levels: {result['levels_seen']}\\n"
+            f"New attempt records: {result['attempts_added']}\\n"
+            f"Already present: {result['attempts_already_present']}\\n"
+            "All imported data remains on this device.",
+        )
         self.refresh()
 
     def open_catalog(self) -> None:
