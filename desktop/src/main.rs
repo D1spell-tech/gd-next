@@ -3,7 +3,9 @@
 
 use eframe::egui;
 use rfd::FileDialog;
+use reqwest::blocking::Client;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -12,7 +14,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::OnceLock;
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -430,6 +432,231 @@ fn open_path(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn current_unix_time() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn should_check_for_updates(data_dir: &Path) -> bool {
+    let last_check = fs::read_to_string(data_dir.join("update-check-unix.txt"))
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    current_unix_time().saturating_sub(last_check) >= 24 * 60 * 60
+}
+
+fn record_update_check(data_dir: &Path) {
+    let _ = fs::create_dir_all(data_dir);
+    let _ = fs::write(
+        data_dir.join("update-check-unix.txt"),
+        current_unix_time().to_string(),
+    );
+}
+
+fn parse_release_version(value: &str) -> Result<[u64; 3], String> {
+    let trimmed = value.trim();
+    let normalized = trimmed.strip_prefix('v').unwrap_or(trimmed);
+    let mut parts = normalized.split('.');
+    let major = parts.next().and_then(|part| part.parse::<u64>().ok());
+    let minor = parts.next().and_then(|part| part.parse::<u64>().ok());
+    let patch = parts.next().and_then(|part| part.parse::<u64>().ok());
+    if parts.next().is_some() {
+        return Err(format!("Unsupported release version: {value}"));
+    }
+    match (major, minor, patch) {
+        (Some(major), Some(minor), Some(patch)) => Ok([major, minor, patch]),
+        _ => Err(format!("Unsupported release version: {value}")),
+    }
+}
+
+fn check_latest_release() -> Result<Option<UpdateInfo>, String> {
+    if std::env::consts::ARCH != "x86_64" {
+        return Ok(None);
+    }
+
+    let current_version = env!("CARGO_PKG_VERSION");
+    let client = Client::builder()
+        .user_agent(format!("GD-Next/{current_version}"))
+        .timeout(Duration::from_secs(25))
+        .build()
+        .map_err(|error| format!("Could not prepare the update checker: {error}"))?;
+
+    let response = client
+        .get("https://api.github.com/repos/D1spell-tech/gd-next/releases/latest")
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .map_err(|error| format!("Could not reach GitHub Releases: {error}"))?
+        .error_for_status()
+        .map_err(|error| format!("GitHub Releases returned an error: {error}"))?;
+
+    let release = response
+        .json::<Value>()
+        .map_err(|error| format!("Could not read the latest release metadata: {error}"))?;
+
+    let tag = release
+        .get("tag_name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "The latest release has no tag name.".to_owned())?;
+    let version = tag.strip_prefix('v').unwrap_or(tag).to_owned();
+
+    let latest_parts = parse_release_version(&version)?;
+    let current_parts = parse_release_version(current_version)?;
+    if latest_parts <= current_parts {
+        return Ok(None);
+    }
+
+    let expected_asset_name = if cfg!(target_os = "windows") {
+        format!("GD-Next-Setup-{version}.exe")
+    } else if cfg!(target_os = "linux") {
+        format!("GD-Next_{version}_amd64.deb")
+    } else {
+        return Ok(None);
+    };
+
+    let release_url = release
+        .get("html_url")
+        .and_then(Value::as_str)
+        .filter(|url| url.starts_with("https://github.com/D1spell-tech/gd-next/releases/tag/"))
+        .ok_or_else(|| "The release page URL was not trusted.".to_owned())?
+        .to_owned();
+
+    let assets = release
+        .get("assets")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "The latest release has no asset list.".to_owned())?;
+
+    let asset = assets
+        .iter()
+        .find(|asset| {
+            asset.get("name").and_then(Value::as_str) == Some(expected_asset_name.as_str())
+        })
+        .ok_or_else(|| format!("The latest release does not contain {expected_asset_name}."))?;
+
+    let asset_url = asset
+        .get("browser_download_url")
+        .and_then(Value::as_str)
+        .filter(|url| url.starts_with("https://github.com/D1spell-tech/gd-next/releases/download/"))
+        .ok_or_else(|| "The update download URL was not trusted.".to_owned())?
+        .to_owned();
+
+    let digest = asset
+        .get("digest")
+        .and_then(Value::as_str)
+        .and_then(|value| value.strip_prefix("sha256:"))
+        .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .ok_or_else(|| "GitHub did not provide a valid SHA-256 digest for this update.".to_owned())?
+        .to_ascii_lowercase();
+
+    let size = asset
+        .get("size")
+        .and_then(Value::as_u64)
+        .filter(|size| *size > 0 && *size <= 100 * 1024 * 1024)
+        .ok_or_else(|| "The update package has an invalid or excessive size.".to_owned())?;
+
+    Ok(Some(UpdateInfo {
+        version,
+        release_url,
+        asset_name: expected_asset_name,
+        asset_url,
+        digest,
+        size,
+    }))
+}
+
+fn download_verified_update(info: &UpdateInfo, data_dir: &Path) -> Result<PathBuf, String> {
+    let client = Client::builder()
+        .user_agent(format!("GD-Next/{}", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(180))
+        .build()
+        .map_err(|error| format!("Could not prepare the download: {error}"))?;
+
+    let response = client
+        .get(&info.asset_url)
+        .send()
+        .map_err(|error| format!("Could not download the update: {error}"))?
+        .error_for_status()
+        .map_err(|error| format!("The update server returned an error: {error}"))?;
+
+    let bytes = response
+        .bytes()
+        .map_err(|error| format!("Could not read the update package: {error}"))?;
+
+    if bytes.len() as u64 != info.size {
+        return Err(format!(
+            "The downloaded package size does not match the release metadata (expected {}, received {}).",
+            info.size,
+            bytes.len()
+        ));
+    }
+
+    let actual_digest = format!("{:x}", Sha256::digest(&bytes));
+    if actual_digest != info.digest {
+        return Err("SHA-256 verification failed. The downloaded update was discarded.".to_owned());
+    }
+
+    if info.asset_name.contains('/') || info.asset_name.contains('\\') {
+        return Err("The update package has an invalid file name.".to_owned());
+    }
+
+    let update_dir = data_dir.join("updates");
+    fs::create_dir_all(&update_dir)
+        .map_err(|error| format!("Could not create the update directory: {error}"))?;
+    let destination = update_dir.join(&info.asset_name);
+    let temporary = destination.with_extension("download");
+
+    fs::write(&temporary, &bytes)
+        .map_err(|error| format!("Could not save the verified update: {error}"))?;
+    if destination.exists() {
+        fs::remove_file(&destination)
+            .map_err(|error| format!("Could not replace the previous downloaded package: {error}"))?;
+    }
+    fs::rename(&temporary, &destination)
+        .map_err(|error| format!("Could not finalize the update package: {error}"))?;
+
+    Ok(destination)
+}
+
+fn launch_update_installer(package: &Path) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut command = Command::new(package);
+        command.args([
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            "/CLOSEAPPLICATIONS",
+        ]);
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
+            .spawn()
+            .map_err(|error| format!("Could not start the Windows setup program: {error}"))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        Command::new("pkexec")
+            .arg("apt-get")
+            .arg("install")
+            .arg("-y")
+            .arg(package)
+            .spawn()
+            .map_err(|error| {
+                format!(
+                    "Could not start the system package installer ({error}). The verified package is saved at {}. You can install it with: sudo apt install {}",
+                    package.display(),
+                    package.display()
+                )
+            })?;
+        return Ok(());
+    }
+
+    #[allow(unreachable_code)]
+    Err("Automatic installation is not supported on this platform.".to_owned())
+}
+
 #[derive(Clone)]
 struct CatalogEntry {
     id: i64,
@@ -568,6 +795,21 @@ fn load_catalog_entries(data_dir: &Path) -> Vec<CatalogEntry> {
     result
 }
 
+#[derive(Clone, Debug)]
+struct UpdateInfo {
+    version: String,
+    release_url: String,
+    asset_name: String,
+    asset_url: String,
+    digest: String,
+    size: u64,
+}
+
+enum UpdateEvent {
+    Checked(Result<Option<UpdateInfo>, String>),
+    Downloaded(Result<PathBuf, String>),
+}
+
 struct GdNextApp {
     page: Page,
     save_path: String,
@@ -616,6 +858,10 @@ struct GdNextApp {
     activity: VecDeque<String>,
     busy: bool,
     worker: Option<Receiver<WorkerEvent>>,
+    update_receiver: Option<Receiver<UpdateEvent>>,
+    update_info: Option<UpdateInfo>,
+    update_status: String,
+    update_busy: bool,
 }
 
 impl GdNextApp {
@@ -675,6 +921,7 @@ impl GdNextApp {
             .and_then(Value::as_bool)
             .unwrap_or(false);
         let initial_status = tr(&language, "Select a Geometry Dash save file to inspect your profile.");
+        let initial_update_status = tr(&language, "Updates are checked automatically once every 24 hours.");
 
         let mut app = Self {
             page: Page::Overview,
@@ -724,6 +971,10 @@ impl GdNextApp {
             activity: VecDeque::new(),
             busy: false,
             worker: None,
+            update_receiver: None,
+            update_info: None,
+            update_status: initial_update_status,
+            update_busy: false,
         };
 
         app.catalog_entries = load_catalog_entries(&app.data_dir);
@@ -732,6 +983,9 @@ impl GdNextApp {
             app.start_sync_catalog(context.egui_ctx.clone());
         } else if !app.save_path.trim().is_empty() {
             app.start_analysis(context.egui_ctx.clone());
+        }
+        if should_check_for_updates(&app.data_dir) {
+            app.start_update_check(context.egui_ctx.clone());
         }
         app
     }
@@ -1952,6 +2206,122 @@ impl GdNextApp {
         output
     }
 
+    fn start_update_check(&mut self, context: egui::Context) {
+        if self.update_busy {
+            return;
+        }
+
+        self.update_busy = true;
+        self.update_info = None;
+        self.update_status = tr(&self.language, "Checking for updates…");
+        record_update_check(&self.data_dir);
+
+        let (sender, receiver) = mpsc::channel();
+        self.update_receiver = Some(receiver);
+        thread::spawn(move || {
+            let result = check_latest_release();
+            let _ = sender.send(UpdateEvent::Checked(result));
+            context.request_repaint();
+        });
+    }
+
+    fn start_update_download(&mut self, context: egui::Context) {
+        if self.update_busy {
+            return;
+        }
+        let Some(info) = self.update_info.clone() else {
+            return;
+        };
+
+        self.update_busy = true;
+        self.update_status = tr(&self.language, "Downloading and verifying the update…");
+        let data_dir = self.data_dir.clone();
+        let (sender, receiver) = mpsc::channel();
+        self.update_receiver = Some(receiver);
+        thread::spawn(move || {
+            let result = download_verified_update(&info, &data_dir);
+            let _ = sender.send(UpdateEvent::Downloaded(result));
+            context.request_repaint();
+        });
+    }
+
+    fn poll_update_worker(&mut self, context: &egui::Context) {
+        let mut events = Vec::new();
+        let mut disconnected = false;
+        if let Some(receiver) = &self.update_receiver {
+            loop {
+                match receiver.try_recv() {
+                    Ok(event) => events.push(event),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if disconnected || !events.is_empty() {
+            self.update_receiver = None;
+        }
+        if disconnected && events.is_empty() {
+            self.update_busy = false;
+            self.update_status = tr(&self.language, "The update task stopped unexpectedly.");
+        }
+
+        for event in events {
+            match event {
+                UpdateEvent::Checked(Ok(Some(info))) => {
+                    self.update_busy = false;
+                    self.update_status = tr(&self.language, "A new version is available: {}")
+                        .replace("{}", &info.version);
+                    self.update_info = Some(info);
+                }
+                UpdateEvent::Checked(Ok(None)) => {
+                    self.update_busy = false;
+                    self.update_info = None;
+                    self.update_status = tr(&self.language, "You're using the latest version.");
+                }
+                UpdateEvent::Checked(Err(error)) => {
+                    self.update_busy = false;
+                    self.update_info = None;
+                    self.update_status = tr(&self.language, "Could not check for updates: {}")
+                        .replace("{}", &error);
+                    self.log_debug(&format!("Update check failed: {error}"));
+                }
+                UpdateEvent::Downloaded(Ok(package)) => {
+                    self.update_busy = false;
+                    self.update_status = tr(&self.language, "Update verified. Starting the installer…");
+                    self.log_debug(&format!(
+                        "Verified update package: {}",
+                        package.file_name().and_then(|name| name.to_str()).unwrap_or("update package")
+                    ));
+                    match launch_update_installer(&package) {
+                        Ok(()) => {
+                            self.update_status = tr(&self.language, "Installer started. GD Next will close.");
+                            std::process::exit(0);
+                        }
+                        Err(error) => {
+                            self.update_status = tr(&self.language, "Could not start automatic installation: {}")
+                                .replace("{}", &error);
+                            self.last_error = self.update_status.clone();
+                        }
+                    }
+                }
+                UpdateEvent::Downloaded(Err(error)) => {
+                    self.update_busy = false;
+                    self.update_status = tr(&self.language, "Update download failed: {}").replace("{}", &error);
+                    self.last_error = self.update_status.clone();
+                    self.log_debug(&format!("Update download failed: {error}"));
+                }
+            }
+        }
+
+        if self.update_busy {
+            context.request_repaint_after(Duration::from_millis(160));
+        }
+    }
+
     fn draw_settings(&mut self, ui: &mut egui::Ui) {
         ui.heading(tr(&self.language, "Settings"));
         ui.heading(tr(&self.language, "General"));
@@ -2035,6 +2405,27 @@ impl GdNextApp {
             }
         });
 
+        ui.separator();
+        ui.heading(tr(&self.language, "Software updates"));
+        ui.label(tr_format(&self.language, "Installed version: {}", &[env!("CARGO_PKG_VERSION").to_owned()]));
+        ui.label(&self.update_status);
+        ui.small(tr(&self.language, "Automatic update checks run once every 24 hours."));
+        ui.small(tr(&self.language, "Only stable GitHub releases are offered."));
+        ui.small(tr(&self.language, "Update packages are checked against the SHA-256 digest published by GitHub Releases."));
+        ui.horizontal_wrapped(|ui| {
+            if ui.add_enabled(!self.update_busy, egui::Button::new(tr(&self.language, "Check for updates"))).clicked() {
+                self.start_update_check(ui.ctx().clone());
+            }
+            if let Some(info) = self.update_info.clone() {
+                if ui.add_enabled(!self.update_busy, egui::Button::new(tr(&self.language, "Download and install"))).clicked() {
+                    self.start_update_download(ui.ctx().clone());
+                }
+                ui.hyperlink_to(tr(&self.language, "Release notes"), info.release_url);
+            }
+            if self.update_busy {
+                ui.spinner();
+            }
+        });
         ui.separator();
         ui.heading(tr(&self.language, "Debug and diagnostics"));
         let old_debug = self.debug_logging;
@@ -2130,6 +2521,7 @@ impl eframe::App for GdNextApp {
         let context = ui.ctx().clone();
         self.apply_customization(&context);
         self.poll_worker(&context);
+        self.poll_update_worker(&context);
 
         egui::Panel::top("header").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -2193,6 +2585,30 @@ impl eframe::App for GdNextApp {
             Page::DataSync => self.draw_data_sync(ui, &context),
             Page::Settings => self.draw_settings(ui),
         });
+    }
+}
+
+#[cfg(test)]
+mod update_version_tests {
+    use super::parse_release_version;
+
+    #[test]
+    fn parses_stable_release_tags() {
+        assert_eq!(parse_release_version("v0.8.1").unwrap(), [0, 8, 1]);
+        assert_eq!(parse_release_version("1.12.3").unwrap(), [1, 12, 3]);
+    }
+
+    #[test]
+    fn compares_release_components_numerically() {
+        assert!(parse_release_version("v0.10.0").unwrap() > parse_release_version("v0.9.9").unwrap());
+        assert!(parse_release_version("v1.0.0").unwrap() > parse_release_version("v0.99.99").unwrap());
+    }
+
+    #[test]
+    fn rejects_non_stable_or_malformed_versions() {
+        assert!(parse_release_version("v0.8").is_err());
+        assert!(parse_release_version("v0.8.1-rc.1").is_err());
+        assert!(parse_release_version("latest").is_err());
     }
 }
 

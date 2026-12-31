@@ -46,4 +46,4 @@ Name: "{userprograms}\GD Next"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{a
 Name: "{autodesktop}\GD Next"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "Launch GD Next"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\{#AppExeName}"; Description: "Launch GD Next"; WorkingDir: "{app}"; Flags: postinstall nowait

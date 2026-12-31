@@ -143,7 +143,9 @@ The Rust GUI uses the same Python core as the CLI. It starts the public GDDP cat
 
 In **Settings → Appearance & language**, choose English or Russian, dark or light mode, one of five accent colors, and compact spacing. Spanish, French, German, Japanese, Korean, and Polish are available as Crowdin translation targets; until approved translations are imported, untranslated strings fall back to English. See [the localization guide](docs/LOCALIZATION.md) for the Crowdin workflow.
 
-The links above are the latest tagged installers (v0.8.0). Changes currently on `main`, including the updated onboarding, customization, and localization, will be included in the next tagged desktop release.
+GD Next checks the latest stable GitHub Release automatically at most once every 24 hours. You can also use **Settings → Software updates → Check for updates**. Before installing, the app downloads the platform-specific package and verifies its SHA-256 digest against the GitHub release metadata. Windows runs the per-user setup installer silently; Debian/Ubuntu starts the system package installer through `pkexec` and asks for authorization. Portable Linux users may install the downloaded `.deb` package manually if PolicyKit is unavailable.
+
+The links above are the latest tagged installers (v0.8.0). The updater is included in the next desktop release; the existing v0.8.0 installer cannot update itself because it predates this feature.
 
 The Python core remains separately installable for scripting and terminal workflows. `gdnext gui` launches the Rust executable when it is available beside the CLI or on `PATH`.
 

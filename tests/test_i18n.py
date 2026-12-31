@@ -39,3 +39,12 @@ def test_every_rust_translation_reference_exists_in_source_dictionary() -> None:
 
     assert keys <= english.keys()
     assert keys <= russian.keys()
+
+
+def test_desktop_and_python_package_versions_stay_in_sync() -> None:
+    import tomllib
+
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    cargo = tomllib.loads((ROOT / "desktop" / "Cargo.toml").read_text(encoding="utf-8"))
+
+    assert pyproject["project"]["version"] == cargo["package"]["version"]

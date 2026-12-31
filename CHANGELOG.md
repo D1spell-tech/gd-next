@@ -1,3 +1,10 @@
+## Unreleased — Automatic updates
+
+- Added an automatic stable-release check at startup, throttled to once every 24 hours, with a manual check in Settings.
+- Added background update downloads and SHA-256 verification against the digest published in GitHub Release metadata.
+- Added silent per-user Windows installer updates and Debian/Ubuntu package installation through PolicyKit.
+- Added English and Russian strings plus version-parser tests for the updater.
+
 ## Unreleased — Onboarding, customization and localization
 
 - Fixed Markdown code fences and inline-code rendering in the English and Russian README files.
