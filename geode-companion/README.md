@@ -37,7 +37,7 @@ The save file contains the Geode wrapper key `stats`; GD Next supports that wrap
 
 ## Build
 
-The companion uses the official Geode 6.2.0 SDK and the Geode Docker build action. The repository workflow builds Windows and Android 64-bit packages.
+The companion targets Geometry Dash **2.2081** on Windows and Android 64-bit and is built with the official **Geode 5.11.2 SDK**. The repository workflow builds both packages against this SDK; the mod is not declared compatible with 2.2091.
 
 For a local build, install the Geode CLI/SDK for the target platform and run the standard CMake configure/build commands from this directory:
 

@@ -227,6 +227,8 @@ The project intentionally does not depend on the GDBrowser proxy for core data. 
 
 A separate mod lives in `geode-companion/`. It does not collect or write anything until the player explicitly enables `Enable attempt telemetry` in the mod settings. Collection is off by default. The companion writes attempt records to its own Geode `saved.json`, which can then be imported:
 
+The published companion build targets **Geometry Dash 2.2081** and **Geode 5.11.2** on Windows and Android 64-bit.
+
 ```powershell
 gdnext telemetry import "C:\path\to\saved.json"
 ```

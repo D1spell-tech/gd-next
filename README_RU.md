@@ -204,6 +204,8 @@ gdnext feedback clear 123456
 
 В репозиторий добавлен отдельный мод `geode-companion/`. Он ничего не собирает и не записывает, пока пользователь явно не включит `Enable attempt telemetry` в настройках мода. По умолчанию сбор выключен. Companion записывает попытки в собственный Geode `saved.json`, который затем можно импортировать:
 
+Опубликованная сборка рассчитана на **Geometry Dash 2.2081** и **Geode 5.11.2** для Windows и Android 64-bit.
+
 ```powershell
 gdnext telemetry import "C:\путь\к\saved.json"
 ```

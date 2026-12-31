@@ -83,6 +83,9 @@ jobs:
         with:
           tag_name: gdnext-telemetry-v${{ steps.meta.outputs.version }}
           name: GD Next Telemetry v${{ steps.meta.outputs.version }}
+          body: |
+            Compatibility: Geometry Dash 2.2081 and Geode 5.11.2.
+            Windows x64 and Android 64-bit packages are built against the matching Geode SDK.
           target_commitish: ${{ github.sha }}
           draft: false
           prerelease: false
