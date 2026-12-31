@@ -2,7 +2,7 @@
 
 **GD Next** is a Python-based Geometry Dash profile analyzer and adaptive level recommender. It combines player data from a local game save with online public progression catalogs, ratings, and community skill tags.
 
-Version `0.2.2` is currently a command-line prototype. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
+Version `0.2.3` is currently a command-line prototype. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
 
 ## Why this project exists
 
@@ -27,6 +27,8 @@ The recommender has three lanes:
 - Rate-limits GDDL requests to one every 0.75 seconds (80 requests/minute), below its published base limit of 100 requests/minute.
 - Saves the GDDL cache atomically after every level. Interrupted syncs resume by skipping fresh cache entries; records older than 14 days are refreshed by default.
 - With `--include-completed`, syncs completed levels first, then prioritizes the current GDDP tier and the next two tiers before the remaining catalog.
+- With `--include-discovery`, searches GDDL's public rated solo-level catalog by popularity, stores a resumable bounded sample (250 IDs by default), and considers candidates outside GDDP in all three personalized lanes.
+- `gdnext verify-cache` reports unique GDDP cache completeness and the available/rated/tagged coverage of Comfort, Stretch, and Reach.
 - Builds per-skill estimates from the GDDL ratings of completed levels and their normalized community tag-vote shares. Sparse skill evidence is shrunk toward the player's overall rating.
 - Ranks **Comfort**, **Stretch**, and **Reach** candidates by the gap between each candidate's GDDL rating and the player's estimated ability in the candidate's tagged skill mix.
 - Explains the score and exposes a low/medium/high skill-match confidence label.
@@ -34,7 +36,7 @@ The recommender has three lanes:
 
 Personalized rankings replace the GDDP baseline only after at least 8 completed levels have GDDL ratings, at least 6 of those have skill tags, and at least 3 distinct skills are represented. Until then, the app keeps the GDDP tier recommendations as the primary result and labels skill estimates provisional.
 
-**Interpretation caveat:** GDDL tag votes describe the community's view of what a level tests; they are not direct measurements of a player's mechanics. GD Next therefore labels its profile as an estimate, reports evidence coverage, and shrinks estimates with little evidence toward the overall completed-level rating. The first 0.2 recommender still limits candidate pools to the current, next, and two-ahead GDDP tiers; later versions can widen this to the full GDDL catalog.
+**Interpretation caveat:** GDDL tag votes describe the community's view of what a level tests; they are not direct measurements of a player's mechanics. GD Next therefore labels its profile as an estimate, reports evidence coverage, and shrinks estimates with little evidence toward the overall completed-level rating. The progression baseline still uses the current and upcoming GDDP tiers. Version 0.2.3 adds a separate bounded sample of popular rated GDDL demons outside those curated tiers; it does not attempt to download the entire GDDL database.
 
 The save contains per-level attempt totals and best percentages, but not the full sequence of attempts or exact death positions. Fine-grained practice analytics would require an optional Geode telemetry mod or manual feedback inside GD Next.
 
@@ -77,6 +79,20 @@ gdnext sync-gddl --include-completed
 
 This option reads the save locally and does not upload it. Completed-level IDs are fetched first, followed by candidates in the current GDDP tier and the next two tiers. This makes limited batches reach active Comfort / Stretch / Reach candidates sooner. Remaining catalog entries then follow in GDDP order. For a smaller batch, use `gdnext sync-gddl --include-completed --limit 25`; run it again to continue. Use `--force` to refresh every cached record, or `--max-age-days 30` to change the normal cache lifetime.
 
+To broaden the candidate pool beyond GDDP, opt in to a popularity-sorted sample of rated GDDL solo demons:
+
+```powershell
+gdnext sync-gddl --include-discovery --discovery-limit 250 --limit 25
+```
+
+The discovery list is a bounded sample, not a full download of GDDL. Its IDs are stored in `data/gddl-discovery.json`; rerunning the command resumes discovery and metadata sync. Increase `--discovery-limit` to sample more levels, or use `--refresh-discovery` to restart the search. Discovered candidates are ranked alongside GDDP candidates in Comfort / Stretch / Reach.
+
+Check exact catalog and lane coverage at any time:
+
+```powershell
+gdnext verify-cache
+```
+
 Analyze the default Windows save location:
 
 ```powershell
@@ -104,7 +120,7 @@ GDDL already offers a save-file importer on its submission settings page. The br
 ## Data sources
 
 - [GDDP mod database](https://github.com/Minemaker0430/gddp-mod-database) — tier order, tier requirements, level IDs, and skill-badge vocabulary.
-- [GDDL API documentation](https://gdladder.com/api/docs) — source for public demon metadata and community skill tags. The published base limit is 100 requests per minute. GD Next targets the v4 `/api/levels/{id}` and `/tags` routes used by the [official Geode integration](https://github.com/B1rtek/Geode-GDDLIntegration/blob/master/src/Values.h). Its [tag parser](https://github.com/B1rtek/Geode-GDDLIntegration/blob/master/src/objects/Skillsets.cpp) confirms the v4 `tagId` + `ReactCount` fields.
+- [GDDL API documentation](https://gdladder.com/api/docs) — source for public demon metadata and community skill tags. The published base limit is 100 requests per minute. GD Next targets the v4 `/api/levels/{id}` and `/tags` routes used by the [official Geode integration](https://github.com/B1rtek/Geode-GDDLIntegration/blob/master/src/Values.h). The discovery client follows its [public search implementation](https://github.com/B1rtek/Geode-GDDLIntegration/blob/master/src/objects/SearchObject.cpp). Its [tag parser](https://github.com/B1rtek/Geode-GDDLIntegration/blob/master/src/objects/Skillsets.cpp) confirms the v4 `tagId` + `ReactCount` fields.
 - [AREDL API](https://api.aredl.net/v2/docs) — planned specialist source for extreme demons.
 - [GD Docs: save encryption](https://github.com/gd-programming/gd.docs/blob/main/docs/topics/localfiles_encrypt_decrypt.md) and [game-save fields](https://boomlings.dev/resources/client/gamesave/GS_Value) — save parsing references.
 
@@ -130,8 +146,8 @@ The project intentionally does not depend on the GDBrowser proxy for core data. 
 - [x] Verify GDDL v4 against live responses on Windows and analyze a real local save
 - [x] Enrich the skill profile with completed-level IDs outside the curated GDDP list
 - [x] Require minimum evidence before using personalized rankings
-- [ ] Verify the full 385-level cache and recommendations across all three lanes
-- [ ] Expand candidate coverage beyond the curated GDDP tiers
+- [ ] Verify the full 385-level cache and recommendations across all three lanes with `gdnext verify-cache`
+- [x] Add a bounded GDDL discovery pool outside the curated GDDP tiers
 
 ### 0.3 — Personal feedback
 
@@ -165,7 +181,7 @@ python -m pytest
 
 ## Privacy
 
-GD Next is designed as a connected desktop client, not a hosted web service. It contacts GitHub's raw-content host when you run `sync-catalog` and `gdladder.com` when you run `sync-gddl`. By default, GDDL lookups cover the public GDDP candidate IDs. The opt-in `--include-completed` option sends individual completed level IDs as GDDL metadata lookups and prioritizes public GDDP candidates in the current and next two tiers. The GDDL service can observe requested IDs, but never receives the save file, username, attempt totals, derived skill profile, or recommendations. The `data/` directory is ignored by Git. Do not commit save files, exported profile data, API keys, or personal telemetry.
+GD Next is designed as a connected desktop client, not a hosted web service. It contacts GitHub's raw-content host when you run `sync-catalog` and `gdladder.com` when you run `sync-gddl`. By default, GDDL lookups cover the public GDDP candidate IDs. The opt-in `--include-completed` option sends individual completed level IDs as GDDL metadata lookups and prioritizes public GDDP candidates in the current and next two tiers. The separate `--include-discovery` option makes generic public GDDL search requests for popular rated solo demons; it does not read or send the local save. The GDDL service can observe requested IDs, but never receives the save file, username, attempt totals, derived skill profile, or recommendations. The `data/` directory is ignored by Git. Do not commit save files, exported profile data, API keys, or personal telemetry.
 
 The current save-import workflow does not require Geometry Dash account credentials or an OAuth login. Private player data stays on the device; only public catalog lookups and the explicitly requested completed-level ID lookups use the network.
 

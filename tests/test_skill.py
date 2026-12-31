@@ -99,3 +99,35 @@ def test_personalization_requires_a_minimum_amount_of_profile_evidence():
     assert sufficient_profile["tagged_completed_levels"] == 8
     assert sufficient_profile["evidence_quality"] == "moderate"
     assert sufficient_profile["personalization_ready"] is True
+
+
+
+def test_discovery_candidates_can_fill_all_three_lanes_without_duplicates():
+    save = {
+        "online_completed_ids": [1],
+        "played_online_ids": [1],
+    }
+    tiers = [
+        {"name": "Beginner", "required_levels": 2, "level_ids": [1, 2]},
+        {"name": "Bronze", "required_levels": 1, "level_ids": [3]},
+        {"name": "Silver", "required_levels": 1, "level_ids": [4]},
+    ]
+    catalog = {
+        "1": {"rating": 10.0, "tags": {"wave": 1.0}},
+        "90": {"name": "Comfort discovery", "rating": 8.75, "rating_count": 10, "tags": {"wave": 1.0}},
+        "91": {"name": "Stretch discovery", "rating": 10.5, "rating_count": 10, "tags": {"wave": 1.0}},
+        "92": {"name": "Reach discovery", "rating": 12.5, "rating_count": 10, "tags": {"wave": 1.0}},
+    }
+    profile = build_skill_profile(save, catalog)
+    result = build_skill_recommendations(
+        save, tiers, catalog, profile, discovery_level_ids=[90, 91, 92]
+    )
+
+    assert result["comfort"][0]["level_id"] == 90
+    assert result["stretch"][0]["level_id"] == 91
+    assert result["reach"][0]["level_id"] == 92
+    assert {
+        item["source"]
+        for lane in result.values()
+        for item in lane
+    } == {"gddl_discovery"}

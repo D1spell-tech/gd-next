@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlencode
 
 GDDL_BASE_URL = "https://gdladder.com/api"
 GDDL_API_VERSION = "v4"
@@ -233,6 +234,177 @@ class GDDLClient:
         })
         return metadata
 
+    def search_levels(self, page: int = 0, limit: int = 25) -> dict[str, Any]:
+        """Search public rated solo demons using GDDL v4 pagination.
+
+        The upstream Geode integration uses /levels?page=...&limit=25 with
+        top-level data/total fields and levelId identifiers. Solo mode is the
+        API default, so no mode override is sent.
+        """
+        if page < 0:
+            raise ValueError("GDDL search page must be non-negative.")
+        page_size = min(25, max(1, int(limit)))
+        params = {
+            "page": page,
+            "limit": page_size,
+            "sort": "popularity",
+            "sortDirection": "desc",
+            "excludeUnrated": "true",
+        }
+        payload = self._get_json(f"levels?{urlencode(params)}")
+        if not isinstance(payload, dict):
+            raise GDDLError("GDDL search response must be a JSON object.")
+        raw_items = payload.get("data")
+        total = _positive_int(payload.get("total"))
+        if not isinstance(raw_items, list) or total is None:
+            raise GDDLError("GDDL search response must contain a data array and numeric total.")
+
+        level_ids: list[int] = []
+        seen: set[int] = set()
+        for item in raw_items:
+            if not isinstance(item, dict):
+                continue
+            level_id = _positive_int(_first(item, "levelId", "id"))
+            if level_id is not None and level_id > 3 and level_id not in seen:
+                level_ids.append(level_id)
+                seen.add(level_id)
+        return {
+            "page": page,
+            "page_size": page_size,
+            "item_count": len(raw_items),
+            "total": total,
+            "level_ids": level_ids,
+        }
+
+
+def load_gddl_discovery_ids(path: str | Path) -> list[int]:
+    """Load unique IDs from the bounded public GDDL discovery cache."""
+    file_path = Path(path)
+    if not file_path.exists():
+        return []
+    try:
+        payload = json.loads(file_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise GDDLError(f"Could not read the GDDL discovery cache at {file_path}: {exc}") from exc
+    raw_ids = payload.get("candidate_ids") if isinstance(payload, dict) else None
+    if not isinstance(raw_ids, list):
+        raise GDDLError(f"GDDL discovery cache {file_path} has no 'candidate_ids' array.")
+    result: list[int] = []
+    seen: set[int] = set()
+    for raw_id in raw_ids:
+        try:
+            level_id = int(raw_id)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if level_id > 3 and level_id not in seen:
+            result.append(level_id)
+            seen.add(level_id)
+    return result
+
+
+def sync_gddl_discovery_catalog(
+    cache_path: str | Path,
+    *,
+    max_candidates: int = 250,
+    page_size: int = 25,
+    client: GDDLClient | Any | None = None,
+    force: bool = False,
+    progress: Callable[[int, int, int], None] | None = None,
+) -> dict[str, Any]:
+    """Resume a bounded, popularity-sorted sample of rated GDDL solo demons.
+
+    This collects IDs only. Level metadata and skill tags are fetched separately
+    through the normal GDDL level endpoints. No player save or profile is used.
+    """
+    if max_candidates < 1:
+        raise ValueError("max_candidates must be positive.")
+    if page_size < 1:
+        raise ValueError("page_size must be positive.")
+    path = Path(cache_path)
+    if path.exists() and not force:
+        try:
+            stored = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise GDDLError(f"Could not read existing GDDL discovery cache {path}: {exc}") from exc
+        if not isinstance(stored, dict) or not isinstance(stored.get("candidate_ids", []), list):
+            raise GDDLError(f"Existing GDDL discovery cache {path} has an invalid format.")
+    else:
+        stored = {}
+
+    candidate_ids = load_gddl_discovery_ids(path) if path.exists() and not force else []
+    seen = set(candidate_ids)
+    next_page = max(0, int(stored.get("next_page", 0) or 0))
+    remote_total = _positive_int(stored.get("remote_total"))
+    remote_exhausted = bool(stored.get("remote_exhausted", False))
+    active_client = client or GDDLClient()
+    pages_fetched = 0
+    newly_discovered: list[int] = []
+
+    while len(candidate_ids) < max_candidates and not remote_exhausted:
+        result = active_client.search_levels(page=next_page, limit=page_size)
+        remote_total = result["total"]
+        page_ids = result["level_ids"]
+        previous_count = len(candidate_ids)
+        for level_id in page_ids:
+            if level_id not in seen:
+                candidate_ids.append(level_id)
+                newly_discovered.append(level_id)
+                seen.add(level_id)
+        pages_fetched += 1
+        next_page += 1
+        remote_exhausted = (
+            result["item_count"] < result["page_size"]
+            or next_page * result["page_size"] >= remote_total
+        )
+        _atomic_write_json(path, {
+            "source": "GDDL API v4 /levels",
+            "query": {
+                "sort": "popularity",
+                "sort_direction": "desc",
+                "exclude_unrated": True,
+                "mode": "solo (API default)",
+            },
+            "synced_at": datetime.now(timezone.utc).isoformat(),
+            "page_size": result["page_size"],
+            "next_page": next_page,
+            "remote_total": remote_total,
+            "candidate_ids": candidate_ids,
+            "remote_exhausted": remote_exhausted,
+            "sample_limit_reached": len(candidate_ids) >= max_candidates,
+        })
+        if progress:
+            progress(next_page - 1, result["item_count"], len(candidate_ids) - previous_count)
+
+    if not path.exists():
+        _atomic_write_json(path, {
+            "source": "GDDL API v4 /levels",
+            "query": {
+                "sort": "popularity",
+                "sort_direction": "desc",
+                "exclude_unrated": True,
+                "mode": "solo (API default)",
+            },
+            "synced_at": datetime.now(timezone.utc).isoformat(),
+            "page_size": min(25, max(1, int(page_size))),
+            "next_page": next_page,
+            "remote_total": remote_total,
+            "candidate_ids": candidate_ids,
+            "remote_exhausted": remote_exhausted,
+            "sample_limit_reached": len(candidate_ids) >= max_candidates,
+        })
+
+    return {
+        "source": "GDDL API v4 /levels",
+        "candidate_count": len(candidate_ids),
+        "new_candidates": len(newly_discovered),
+        "candidate_ids": candidate_ids,
+        "pages_fetched": pages_fetched,
+        "remote_total": remote_total,
+        "remote_exhausted": remote_exhausted,
+        "sample_limit_reached": len(candidate_ids) >= max_candidates,
+        "complete_remote_catalog": remote_exhausted,
+    }
+
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -269,13 +441,13 @@ def sync_gddl_catalog(
     progress: Callable[[int, int, int], None] | None = None,
     extra_level_ids: list[int] | None = None,
     priority_level_ids: list[int] | None = None,
+    discovery_level_ids: list[int] | None = None,
 ) -> dict[str, Any]:
-    """Enrich GDDP candidates and optional player-completed IDs with GDDL data.
+    """Enrich completed, active-tier, and curated IDs plus optional discovery IDs.
 
-    Completed IDs are fetched first. Optional priority IDs (normally the
-    current GDDP tier and the next two tiers) follow before the rest of the
-    curated catalog. The cache is atomically updated after every level and
-    resumes safely after interruption.
+    Completed IDs and active GDDP tiers are fetched first. The remaining
+    curated GDDP list is completed before the optional outside-GDDP discovery
+    sample. The cache is atomically updated after every level and resumes safely.
     """
     path = Path(cache_path)
     if path.exists():
@@ -325,11 +497,21 @@ def sync_gddl_catalog(
             priority_ordered_ids.append(level_id)
             priority_seen.add(level_id)
 
-    # Completed IDs come first, followed by the player's current/next tiers.
-    # The rest of GDDP is fetched afterwards in its curated order.
+    discovery_ordered_ids: list[int] = []
+    discovery_seen: set[int] = set()
+    for raw_id in discovery_level_ids or []:
+        try:
+            level_id = int(raw_id)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if level_id > 0 and level_id not in discovery_seen:
+            discovery_ordered_ids.append(level_id)
+            discovery_seen.add(level_id)
+
+    # Complete the curated GDDP dataset before fetching outside-GDDP discovery.
     ordered_ids: list[int] = []
     seen: set[int] = set()
-    for level_id in completed_ordered_ids + priority_ordered_ids + gddp_ordered_ids:
+    for level_id in completed_ordered_ids + priority_ordered_ids + gddp_ordered_ids + discovery_ordered_ids:
         if level_id not in seen:
             ordered_ids.append(level_id)
             seen.add(level_id)
@@ -393,6 +575,8 @@ def sync_gddl_catalog(
         "additional_completed_level_ids": len(completed_seen - gddp_seen),
         "priority_level_ids": len(priority_ordered_ids),
         "additional_priority_level_ids": len(priority_seen - gddp_seen),
+        "discovery_level_ids": len(discovery_ordered_ids),
+        "additional_discovery_level_ids": len(discovery_seen - gddp_seen - completed_seen - priority_seen),
         "total_target_level_ids": len(ordered_ids),
         "pending_before_run": total_pending,
         "updated_this_run": updated,

@@ -2,7 +2,7 @@
 
 ## Product boundary
 
-GD Next is an internet-connected desktop client, not a hosted web service. Version 0.2.2 is a Python CLI prototype; the planned product is a desktop GUI built on the same Python core. No dedicated GD Next server is required for the initial product.
+GD Next is an internet-connected desktop client, not a hosted web service. Version 0.2.3 is a Python CLI prototype; the planned product is a desktop GUI built on the same Python core. No dedicated GD Next server is required for the initial product.
 
 The client combines two kinds of data:
 
@@ -22,7 +22,8 @@ Windows save decoder --> typed local player profile
                               +--> completions / played levels / attempts / best %
                               |
 GDDP public catalog ----------+--> catalog synchronizer --+
-GDDL public ratings/tags ------+--> API client -------------+--> local metadata cache
+GDDL public ratings/tags ------+--> API + search client ----+--> local metadata cache
+GDDL popular rated search -----+--> bounded discovery pool -+
 AREDL extreme list ------------+                            |
                                                            v
                          local profile + metadata + feedback
@@ -41,7 +42,7 @@ Optional Geode companion --> explicit local telemetry export --+
 - **Game save** — evidence about the local player's completed levels, played-level records, attempt totals, and saved best percentages. It does not provide a complete event timeline of every death.
 - **GDDP** — curated progression tiers and their level IDs. It is suitable for a broad progression baseline, not a per-player skill model.
 - **GDDL** — source for public demon ratings and community tag votes. GD Next currently targets API v4 level and tag routes. The local skill profile is derived from completed-level evidence; it is not fetched from a remote player profile.
-  With `--include-completed`, sync prioritizes completed-level IDs, then candidates from the current GDDP tier and the next two tiers, before the remainder of the curated catalog.
+  With `--include-completed`, sync prioritizes completed-level IDs, then candidates from the current GDDP tier and the next two tiers. With `--include-discovery`, it also collects a bounded popularity-sorted sample of rated solo demons outside GDDP. The sample is resumed from `data/gddl-discovery.json`; every discovered ID is enriched through the same v4 level and tag routes.
 - **AREDL** — planned specialist source for extreme demons, not the general candidate catalog.
 - **Optional Geode companion** — may export granular attempt/death telemetry that the save does not contain. It must remain separate from the recommendation engine and must be opt-in.
 
@@ -55,7 +56,7 @@ Optional Geode companion --> explicit local telemetry export --+
 
 ## Recommendation policy
 
-The ranker uses GDDP tiers to define bounded Comfort / Stretch / Reach pools, then uses GDDL ratings and community tag shares to estimate how each candidate compares with the player's demonstrated skill mix. For each skill, sparse completion evidence is shrunk toward the overall completed-level rating. Tag votes describe level demands, not player ability; inferred strengths and gaps must be shown with confidence and sample coverage. Any optional language model may explain or compare the ranked candidates but must never invent level IDs.
+The ranker uses GDDP tiers to define the progression baseline for Comfort / Stretch / Reach, then uses GDDL ratings and community tag shares to estimate how each candidate compares with the player's demonstrated skill mix. An optional bounded GDDL discovery pool adds candidates outside the curated tiers; each discovered level is assigned to at most one lane to avoid repeating the same suggestion. For each skill, sparse completion evidence is shrunk toward the overall completed-level rating. Tag votes describe level demands, not player ability; inferred strengths and gaps must be shown with confidence and sample coverage. Any optional language model may explain or compare the ranked candidates but must never invent level IDs.
 
 The three lanes have different roles:
 
@@ -68,6 +69,7 @@ The three lanes have different roles:
 - Never write to the Geometry Dash save directory.
 - Never upload the save file or derived player profile.
 - The opt-in `--include-completed` flag sends individual completed level IDs to GDDL as metadata lookups; the service can see those queried IDs.
+- The independent `--include-discovery` flag sends only generic public search parameters and does not access the local save.
 - Keep downloaded public metadata separate from private player data. The local `data/` cache is excluded from Git.
 - Any future Geode telemetry export must be explicit, local, and user-controlled by default.
 - Never commit `.dat` saves, profile exports, tokens, or user-generated telemetry.

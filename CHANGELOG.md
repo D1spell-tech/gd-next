@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3 — Catalog verification and GDDL discovery
+
+- Added `gdnext verify-cache` to audit unique GDDP IDs, fresh/rated/tagged coverage, and candidate coverage across Comfort / Stretch / Reach.
+- Added a resumable, bounded public GDDL search sample sorted by popularity and restricted to rated solo demons.
+- Mixed discovered GDDL candidates outside GDDP into all three personalized lanes without duplicating a discovery level across lanes.
+- Prioritized metadata sync order as completed IDs, active GDDP tiers, the remaining GDDP catalog, then discovery IDs.
+- Added tests for v4 search pagination, discovery resume/deduplication, lane ranking, and cache audit.
+
 ## 0.2.2 — Progression-aware GDDL sync
 
 - Prioritized completed-level lookups, followed by the player's current GDDP tier and the next two tiers.

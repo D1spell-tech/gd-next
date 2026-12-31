@@ -8,8 +8,16 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .audit import build_catalog_audit
 from .catalog import CatalogError, load_main_tiers, sync_catalog
-from .gddl import GDDLError, load_gddl_catalog, sync_gddl_catalog
+from .gddl import (
+    GDDLClient,
+    GDDLError,
+    load_gddl_catalog,
+    load_gddl_discovery_ids,
+    sync_gddl_catalog,
+    sync_gddl_discovery_catalog,
+)
 from .recommend import build_recommendations, get_current_tier_index, get_progression_priority_ids
 from .skill import build_skill_profile, build_skill_recommendations
 from .savefile import SaveFileError, default_save_path, extract_profile, load_save
@@ -45,8 +53,17 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
             print("ERROR: --limit must be a positive integer.", file=sys.stderr)
             return 2
 
+        if args.discovery_limit < 1:
+            print("ERROR: --discovery-limit must be a positive integer.", file=sys.stderr)
+            return 2
+        if args.refresh_discovery and not args.include_discovery:
+            print("ERROR: --refresh-discovery requires --include-discovery.", file=sys.stderr)
+            return 2
+
         completed_ids: list[int] = []
         priority_ids: list[int] = []
+        discovery_ids: list[int] = []
+        api_client = GDDLClient()
         if args.include_completed:
             save_path = Path(args.save).expanduser() if args.save else default_save_path()
             player_profile = extract_profile(load_save(save_path))
@@ -67,6 +84,25 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
                 flush=True,
             )
 
+        if args.include_discovery:
+            discovery_result = sync_gddl_discovery_catalog(
+                data_dir / "gddl-discovery.json",
+                max_candidates=args.discovery_limit,
+                client=api_client,
+                force=args.refresh_discovery,
+                progress=lambda page, item_count, added: print(
+                    f"Discovery page {page + 1}: {item_count} results, {added} new candidate IDs.",
+                    flush=True,
+                ),
+            )
+            discovery_ids = discovery_result["candidate_ids"]
+            print(
+                f"GDDL discovery pool: {len(discovery_ids)} candidate IDs "
+                f"({discovery_result['new_candidates']} added this run; "
+                f"remote results: {discovery_result['remote_total']}).",
+                flush=True,
+            )
+
         result = sync_gddl_catalog(
             tiers,
             data_dir / "gddl-levels.json",
@@ -75,6 +111,8 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
             limit=args.limit,
             extra_level_ids=completed_ids,
             priority_level_ids=priority_ids,
+            discovery_level_ids=discovery_ids,
+            client=api_client,
             progress=lambda current, total, level_id: print(
                 f"[{current}/{total}] Fetching GDDL data for level {level_id}...",
                 flush=True,
@@ -91,6 +129,8 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
     print(f"  Extra completed IDs: {result['additional_completed_level_ids']}")
     print(f"  Priority tier IDs:   {result['priority_level_ids']}")
     print(f"  Extra priority IDs:  {result['additional_priority_level_ids']}")
+    print(f"  Discovery IDs:       {result['discovery_level_ids']}")
+    print(f"  Extra discovery IDs: {result['additional_discovery_level_ids']}")
     print(f"  Total targets:       {result['total_target_level_ids']}")
     print(f"  Updated this run:    {result['updated_this_run']}")
     print(f"  Cached levels:       {result['cached_levels']}")
@@ -112,10 +152,26 @@ def command_analyze(args: argparse.Namespace) -> int:
 
         gddl_cache_path = data_dir / "gddl-levels.json"
         gddl_levels = load_gddl_catalog(gddl_cache_path) if gddl_cache_path.exists() else {}
+        discovery_ids = load_gddl_discovery_ids(data_dir / "gddl-discovery.json")
         skill_profile = build_skill_profile(profile, gddl_levels) if gddl_levels else None
         personalized = (
-            build_skill_recommendations(profile, tiers, gddl_levels, skill_profile, limit=args.limit)
+            build_skill_recommendations(
+                profile, tiers, gddl_levels, skill_profile,
+                limit=args.limit, discovery_level_ids=discovery_ids,
+            )
             if skill_profile else {"comfort": [], "stretch": [], "reach": []}
+        )
+        ranked_for_audit = (
+            personalized
+            if skill_profile and skill_profile.get("personalization_ready")
+            else {"comfort": [], "stretch": [], "reach": []}
+        )
+        catalog_audit = build_catalog_audit(
+            profile,
+            tiers,
+            gddl_levels,
+            discovery_level_ids=discovery_ids,
+            personalized_recommendations=ranked_for_audit,
         )
         personalized_ready = bool(
             skill_profile
@@ -125,8 +181,11 @@ def command_analyze(args: argparse.Namespace) -> int:
         result = dict(baseline)
         result["skill_profile"] = skill_profile
         result["skill_catalog_coverage"] = {
-            "gddp_level_ids": sum(len(tier["level_ids"]) for tier in tiers),
+            "gddp_level_ids": len({
+                int(level_id) for tier in tiers for level_id in tier["level_ids"]
+            }),
             "cached_gddl_levels": len(gddl_levels),
+            "discovery_level_ids": len(discovery_ids),
             "completed_levels_with_gddl_data": skill_profile["rated_completed_levels"] if skill_profile else 0,
             "completed_levels_with_skill_tags": skill_profile["tagged_completed_levels"] if skill_profile else 0,
             "completed_online_levels": len(profile["online_completed_ids"]),
@@ -135,6 +194,7 @@ def command_analyze(args: argparse.Namespace) -> int:
             ),
         }
         result["personalized_recommendations"] = personalized
+        result["catalog_audit"] = catalog_audit
         result["personalized"] = personalized_ready
         if personalized_ready:
             merged_recommendations = {
@@ -185,6 +245,22 @@ def command_analyze(args: argparse.Namespace) -> int:
         f"Completed ID cache:   {coverage['completed_ids_in_cache']} / "
         f"{coverage['completed_online_levels']} online completions"
     )
+    gddp_audit = catalog_audit["gddp"]
+    print(
+        f"GDDP cache audit:     {gddp_audit['fresh']} / {gddp_audit['total_unique']} fresh; "
+        f"{gddp_audit['missing']} missing; {gddp_audit['stale']} stale"
+    )
+    if catalog_audit["discovery"]["sample_ids"]:
+        print(
+            f"GDDL discovery:       {catalog_audit['discovery']['sample_ids']} outside-GDDP candidates; "
+            f"{catalog_audit['discovery']['cache']['rated']} rated"
+        )
+    for lane_name, lane_data in catalog_audit["lanes"].items():
+        print(
+            f"{lane_name.title()} pool:          {lane_data['cache']['fresh']} / "
+            f"{lane_data['eligible_gddp_candidates']} fresh; "
+            f"{lane_data['personalized_recommendations']} personalized"
+        )
     if skill_profile and skill_profile["overall_rating"] is not None:
         print(
             f"GDDL completed data:  {skill_profile['rated_completed_levels']} rated / "
@@ -249,6 +325,72 @@ def command_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_verify_cache(args: argparse.Namespace) -> int:
+    save_path = Path(args.save).expanduser() if args.save else default_save_path()
+    data_dir = Path(args.data_dir)
+    try:
+        profile = extract_profile(load_save(save_path))
+        tiers = load_main_tiers(data_dir / "main-list.json")
+        gddl_path = data_dir / "gddl-levels.json"
+        gddl_levels = load_gddl_catalog(gddl_path) if gddl_path.exists() else {}
+        discovery_ids = load_gddl_discovery_ids(data_dir / "gddl-discovery.json")
+        skill_profile = build_skill_profile(profile, gddl_levels) if gddl_levels else None
+        recommendations = (
+            build_skill_recommendations(
+                profile, tiers, gddl_levels, skill_profile,
+                discovery_level_ids=discovery_ids,
+            )
+            if skill_profile and skill_profile.get("personalization_ready")
+            else {"comfort": [], "stretch": [], "reach": []}
+        )
+        audit = build_catalog_audit(
+            profile,
+            tiers,
+            gddl_levels,
+            discovery_level_ids=discovery_ids,
+            personalized_recommendations=recommendations,
+            max_age_days=args.max_age_days,
+        )
+    except (SaveFileError, CatalogError, GDDLError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    if args.json:
+        _print_json(audit)
+        return 0
+
+    gddp = audit["gddp"]
+    status = "COMPLETE" if gddp["cache_complete"] else "INCOMPLETE"
+    print("GD Next — catalog cache verification")
+    print("=" * 39)
+    print(f"GDDP unique IDs:       {gddp['total_unique']}")
+    print(f"Fresh cache records:   {gddp['fresh']} / {gddp['total_unique']}")
+    print(f"Rated records:         {gddp['rated']}")
+    print(f"Records with tags:     {gddp['tagged']}")
+    print(f"Missing records:       {gddp['missing']}")
+    print(f"Stale records:         {gddp['stale']}")
+    print(f"Explicit GDDL 404s:    {gddp['not_found']}")
+    print(f"Full GDDP cache:       {status}")
+    for lane, data in audit["lanes"].items():
+        lane_cache = data["cache"]
+        print(
+            f"{lane.upper()} ({data['tier'] or 'no GDDP tier'}): "
+            f"{lane_cache['fresh']}/{data['eligible_gddp_candidates']} fresh, "
+            f"{lane_cache['rated']} rated, {lane_cache['tagged']} tagged; "
+            f"{data['personalized_recommendations']} ranked "
+            f"({data['discovery_recommendations']} from discovery)"
+        )
+    discovery = audit["discovery"]
+    if discovery["sample_ids"]:
+        print(
+            f"GDDL discovery pool:   {discovery['sample_ids']} IDs; "
+            f"{discovery['cache']['fresh']} fresh, "
+            f"{discovery['cache']['rated']} rated, "
+            f"{discovery['cache']['tagged']} tagged"
+        )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gdnext",
@@ -274,7 +416,32 @@ def build_parser() -> argparse.ArgumentParser:
         "--save",
         help="Path to CCGameManager.dat used with --include-completed (defaults to the Windows save path).",
     )
+    gddl_parser.add_argument(
+        "--include-discovery",
+        action="store_true",
+        help="Add a bounded sample of popular, rated GDDL levels outside the GDDP catalog.",
+    )
+    gddl_parser.add_argument(
+        "--discovery-limit",
+        type=int,
+        default=250,
+        help="Maximum number of public GDDL discovery IDs to collect (default: 250).",
+    )
+    gddl_parser.add_argument(
+        "--refresh-discovery",
+        action="store_true",
+        help="Restart the public GDDL discovery search from its first page.",
+    )
     gddl_parser.set_defaults(func=command_sync_gddl)
+
+    verify_parser = subparsers.add_parser(
+        "verify-cache", help="Audit unique GDDP cache completeness and recommendation-lane coverage."
+    )
+    verify_parser.add_argument("save", nargs="?", help="Path to CCGameManager.dat; auto-detected on Windows if omitted.")
+    verify_parser.add_argument("--data-dir", type=Path, default=_default_data_dir())
+    verify_parser.add_argument("--max-age-days", type=int, default=14)
+    verify_parser.add_argument("--json", action="store_true", help="Print machine-readable audit JSON.")
+    verify_parser.set_defaults(func=command_verify_cache)
 
     analyze_parser = subparsers.add_parser("analyze", help="Analyze CCGameManager.dat.")
     analyze_parser.add_argument("save", nargs="?", help="Path to CCGameManager.dat; auto-detected on Windows if omitted.")
