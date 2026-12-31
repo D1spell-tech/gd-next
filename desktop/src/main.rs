@@ -441,9 +441,9 @@ impl eframe::App for GdNextApp {
             });
         });
 
-        egui::Panel::bottom("status").show(&context, |ui| { ui.label(&self.status); });
+        egui::Panel::bottom("status").show(ui, |ui| { ui.label(&self.status); });
 
-        egui::Panel::left("navigation").resizable(false).exact_size(170.0).show(&context, |ui| {
+        egui::Panel::left("navigation").resizable(false).exact_size(170.0).show(ui, |ui| {
             ui.add_space(8.0);
             for (page, label) in [
                 (Page::Overview, "Overview"), (Page::Recommendations, "Recommendations"),
@@ -458,7 +458,7 @@ impl eframe::App for GdNextApp {
             });
         });
 
-        egui::CentralPanel::default().show(&context, |ui| match self.page {
+        egui::CentralPanel::default().show(ui, |ui| match self.page {
             Page::Overview => self.draw_overview(ui, report.as_ref()),
             Page::Recommendations => self.draw_recommendations(ui, report.as_ref()),
             Page::Practice => self.draw_practice(ui, report.as_ref()),
