@@ -2,7 +2,7 @@
 
 ## Product boundary
 
-GD Next is an internet-connected desktop client, not a hosted web service. Version 0.6.1 is a desktop prototype with an optional PySide6 front end, local practice-history import, and GDDP-first recommendation balance; the planned product is a desktop GUI built on the same Python core. No dedicated GD Next server is required for the initial product.
+GD Next is an internet-connected desktop client, not a hosted web service. Version 0.7.0 ships a native Rust/egui desktop front end for Windows x86_64 and Linux x86_64. The Python core remains responsible for save parsing, API clients, local storage, telemetry import, and deterministic recommendations. No dedicated GD Next server is required for the initial product.
 
 The client combines two kinds of data:
 
@@ -32,7 +32,7 @@ AREDL extreme list ------------+                            |
                                  deterministic recommender
                                            |
                                            v
-                                  CLI / future desktop GUI
+                                  CLI / Rust desktop GUI
 
 Optional Geode companion --> explicit local telemetry export --+
 ```
@@ -54,7 +54,7 @@ Optional Geode companion --> explicit local telemetry export --+
 - **Optional Geode companion** lives under `geode-companion/`. Its main consent setting defaults to false; when enabled it stores only level/attempt metadata in its own Geode saved-data file. It makes no network requests and does not read or modify `CCGameManager.dat`.
 - **Application service** exposes structured analysis reports independently of the CLI and presentation layer.
 - **CLI** remains useful for diagnostics, automation, and development.
-- **Desktop GUI** calls the same application service directly; it does not duplicate recommendation logic or parse CLI output. PySide6 is optional and is imported only when the GUI command is used.
+- **Rust desktop GUI** invokes a bundled Python CLI sidecar and consumes its structured JSON analysis output. It does not duplicate recommendation logic; feedback and telemetry-import actions are routed through the same Python CLI commands.
 - **Geode companion** is a separate optional data-collection module. Its first integration should export a documented local JSON format that the desktop client can import. No cloud relay is needed.
 - **Hosted backend** is out of scope for the initial desktop product. It would only become necessary for features such as cross-device cloud sync, shared profiles, or centralized accounts.
 

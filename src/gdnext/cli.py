@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -510,22 +513,30 @@ def command_analyze(args: argparse.Namespace) -> int:
 
 
 def command_gui(args: argparse.Namespace) -> int:
-    save_path = Path(args.save).expanduser() if args.save else default_save_path()
+    """Launch the native Rust desktop application."""
+    executable_name = "gd-next-ui.exe" if os.name == "nt" else "gd-next-ui"
+    executable = shutil.which(executable_name)
+    if executable is None:
+        cli_dir = Path(sys.argv[0]).expanduser().resolve().parent
+        sibling = cli_dir / executable_name
+        if sibling.is_file():
+            executable = str(sibling)
+    if executable is None:
+        print(
+            "The Rust desktop application was not found. Download the matching "
+            "Windows/Linux bundle from https://github.com/D1spell-tech/gd-next/releases/latest "
+            "or put gd-next-ui next to the gdnext command.",
+            file=sys.stderr,
+        )
+        return 2
+
+    command = [executable, "--data-dir", str(args.data_dir), "--limit", str(args.limit)]
+    if args.save:
+        command.extend(["--save", str(Path(args.save).expanduser())])
     try:
-        from .gui import run_gui
-    except ModuleNotFoundError as exc:
-        if exc.name and exc.name.startswith("PySide6"):
-            print(
-                'Desktop UI requires the optional dependency. Install it with: '
-                'python -m pip install -e ".[gui]"',
-                file=sys.stderr,
-            )
-            return 2
-        raise
-    try:
-        return run_gui(save_path, args.data_dir, limit=args.limit)
-    except (SaveFileError, CatalogError, GDDLError, FeedbackError, TelemetryError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        return subprocess.run(command, check=False).returncode
+    except OSError as exc:
+        print(f"Could not launch the Rust desktop application: {exc}", file=sys.stderr)
         return 2
 
 

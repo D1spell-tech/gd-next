@@ -6,7 +6,7 @@
     },
     "id": "d1spell.gdnext-telemetry",
     "name": "GD Next Telemetry",
-    "version": "v0.1.2",
+    "version": "v0.1.3",
     "developer": "D1spell-tech",
     "description": "Optional local attempt telemetry for GD Next. Collection is disabled until the player explicitly enables it.",
     "repository": "https://github.com/D1spell-tech/gd-next",

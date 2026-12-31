@@ -1,8 +1,10 @@
 # GD Next
 
-**GD Next** is a Python-based Geometry Dash profile analyzer and adaptive level recommender. It combines player data from a local game save with online public progression catalogs, ratings, and community skill tags.
+[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-Version `0.6.2` is a desktop prototype with attempt-aware progression, run-repeatability summaries, cautious cross-level practice themes, and GDDP-first recommendation diversity. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
+**GD Next** is a cross-platform Geometry Dash profile analyzer and adaptive level recommender. A native Rust desktop interface runs on top of the established Python analysis core, combining a local game save with public progression catalogs, ratings, and community skill tags.
+
+Version `0.7.0` adds a native Rust desktop GUI for Windows x86_64 and Linux x86_64 while retaining the Python core for save parsing, catalog sync, telemetry, and recommendations. The desktop bundles include the GUI and a self-contained Python sidecar, so end users do not need to install Python or Rust. GD Next does not need a dedicated server: it queries public data sources directly and keeps private player data on the device.
 
 ## Why this project exists
 
@@ -235,7 +237,7 @@ gdnext telemetry import "C:\path\to\saved.json"
 
 The mod does not read or modify `CCGameManager.dat`, makes no network requests, and never uploads attempt history. Turning off the main setting stops new collection. Previously recorded data remains in the mod's own save file until removed through Geode's mod-data controls.
 
-Prebuilt packages: [latest Windows x64](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-windows.geode) · [latest Android 64-bit](https://github.com/D1spell-tech/gd-next/releases/latest/download/gdnext-telemetry-android64.geode). Version-specific packages are listed in the [latest release](https://github.com/D1spell-tech/gd-next/releases/latest).
+The companion is prepared for submission to the [Geode Index](https://geode-sdk.org/); publication still requires an authenticated maintainer submission and review. Keep the `.geode` files in immutable GitHub Releases because the Geode Index downloads and checksums those files. Version-specific Windows and Android packages are listed in [companion releases](https://github.com/D1spell-tech/gd-next/releases?q=gdnext-telemetry). See [the submission notes](docs/GEODE_SUBMISSION.md).
 
 ### 0.5 — Optional telemetry companion
 

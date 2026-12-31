@@ -61,10 +61,3 @@ requiring the profile to be imported into a remote account.
   switches to the v4 `tagId` response key from 2026-12-21. The published base limit is 100 requests
   per minute. GD Next enriches only curated GDDP IDs and spaces requests by 0.75 seconds.
 - **AREDL** should supplement the catalog for extreme-demon data rather than define the whole pool.
-
-## Reference that could not be verified
-
-The current contents and recommendation behavior of [Recommendosu](https://recommendosu.com/) could
-not be inspected through the available browser retrieval during this review. No claims about its
-internal algorithm are made here. The product reference remains useful as the desired interaction
-pattern: analyze an existing player profile and return a prioritized next set.
