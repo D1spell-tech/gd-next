@@ -49,7 +49,7 @@ public:
     bool beginLevel(GJGameLevel* level) {
         m_sessionEnabled = Mod::get()->getSettingValue<bool>("enable-telemetry");
         m_levelKey.clear();
-        if (!m_sessionEnabled || !level || level->m_isPlatformer) return false;
+        if (!m_sessionEnabled || !level) return false;
 
         load();
         m_levelKey = levelKeyFor(level);
@@ -152,8 +152,8 @@ class $modify(GDNextTelemetryPlayLayer, PlayLayer) {
         bool classicLevel = true;
     };
 
-    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
-        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
+    bool init(GJGameLevel* level, bool useReplay) {
+        if (!PlayLayer::init(level, useReplay)) return false;
         auto& recorder = TelemetryRecorder::get();
         auto fields = m_fields.self();
         fields->classicLevel = !this->m_isPlatformer;
