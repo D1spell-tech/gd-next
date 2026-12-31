@@ -174,7 +174,6 @@ def build_skill_recommendations(
         "reach": (current_index + 2, 2.5),
     }
     results: dict[str, list[dict[str, Any]]] = {}
-    selected_discovery_ids: set[int] = set()
 
     for lane, (tier_index, target_gap) in lane_specs.items():
         tier = tiers[tier_index] if 0 <= tier_index < len(tiers) else None
@@ -196,8 +195,6 @@ def build_skill_recommendations(
 
         for level_id, tier_name, source in candidate_specs:
             if level_id in played:
-                continue
-            if source == "gddl_discovery" and level_id in selected_discovery_ids:
                 continue
             record = gddl_levels.get(str(level_id))
             if not isinstance(record, dict) or not record.get("available", True):
@@ -239,10 +236,17 @@ def build_skill_recommendations(
                     capacity += weight * float(overall)
 
             gap = level_rating - capacity
-            fit = 100.0 - 20.0 * abs(gap - target_gap)
-            if lane == "stretch":
-                fit += min(12.0, weak_focus * 4.0)
-            fit += confidence * 5.0
+            lane_fit_scores = {}
+            for candidate_lane, (_, candidate_target_gap) in lane_specs.items():
+                candidate_fit = 100.0 - 20.0 * abs(gap - candidate_target_gap)
+                if candidate_lane == "stretch":
+                    candidate_fit += min(12.0, weak_focus * 4.0)
+                candidate_fit += confidence * 5.0
+                lane_fit_scores[candidate_lane] = candidate_fit
+            best_lane = max(lane_fit_scores, key=lane_fit_scores.get)
+            if source == "gddl_discovery" and lane != best_lane:
+                continue
+            fit = lane_fit_scores[lane]
             try:
                 rating_count = max(0, int(record.get("rating_count") or 0))
             except (TypeError, ValueError, OverflowError):
@@ -297,8 +301,5 @@ def build_skill_recommendations(
             item["level_id"],
         ))
         results[lane] = candidates[:limit]
-        selected_discovery_ids.update(
-            item["level_id"] for item in results[lane] if item["source"] == "gddl_discovery"
-        )
 
     return results
