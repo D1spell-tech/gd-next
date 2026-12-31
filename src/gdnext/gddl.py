@@ -19,7 +19,7 @@ from urllib.parse import urlencode
 GDDL_BASE_URL = "https://gdladder.com/api"
 GDDL_API_VERSION = "v4"
 REQUEST_INTERVAL_SECONDS = 0.75  # 80 requests/minute, below the published 100/minute limit.
-USER_AGENT = "GD-Next/0.2.2 (Geometry Dash progression analyzer)"
+USER_AGENT = "GD-Next/0.4.0 (Geometry Dash progression analyzer)"
 
 # IDs confirmed by the upstream Geode GDDL integration's Skillsets list.
 TAG_NAMES: dict[int, str] = {
