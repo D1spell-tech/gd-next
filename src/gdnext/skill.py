@@ -134,8 +134,14 @@ def build_skill_recommendations(
     gddl_levels: dict[str, dict[str, Any]],
     skill_profile: dict[str, Any],
     limit: int = 5,
+    discovery_level_ids: list[int] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Rank GDDP tier candidates by estimated per-tag difficulty fit."""
+    """Rank curated and discovered GDDL candidates by estimated per-tag difficulty fit.
+
+    GDDP continues to define the baseline progression tier for each lane. The
+    bounded discovery sample broadens every lane with public rated demon levels
+    outside GDDP. A discovery candidate appears in at most one final lane.
+    """
     overall = skill_profile.get("overall_rating")
     skills: dict[str, dict[str, Any]] = skill_profile.get("skills", {})
     if overall is None or not skills:
@@ -144,8 +150,23 @@ def build_skill_recommendations(
     completed = {int(value) for value in save_profile.get("online_completed_ids", [])}
     played = {int(value) for value in save_profile.get("played_online_ids", [])} | completed
     progress = {int(key): int(value) for key, value in save_profile.get("best_progress", {}).items()}
-
     current_index = get_current_tier_index(save_profile, tiers)
+
+    gddp_ids = {
+        int(raw_id)
+        for tier in tiers
+        for raw_id in tier.get("level_ids", [])
+    }
+    discovery_ids: list[int] = []
+    discovery_seen: set[int] = set()
+    for raw_id in discovery_level_ids or []:
+        try:
+            level_id = int(raw_id)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if level_id > 3 and level_id not in gddp_ids and level_id not in discovery_seen:
+            discovery_ids.append(level_id)
+            discovery_seen.add(level_id)
 
     lane_specs = {
         "comfort": (current_index, -1.25),
@@ -153,17 +174,30 @@ def build_skill_recommendations(
         "reach": (current_index + 2, 2.5),
     }
     results: dict[str, list[dict[str, Any]]] = {}
+    selected_discovery_ids: set[int] = set()
 
     for lane, (tier_index, target_gap) in lane_specs.items():
-        if tier_index < 0 or tier_index >= len(tiers):
-            results[lane] = []
-            continue
-        tier = tiers[tier_index]
+        tier = tiers[tier_index] if 0 <= tier_index < len(tiers) else None
         candidates: list[dict[str, Any]] = []
+        candidate_specs: list[tuple[int, str, str]] = []
+        seen_candidates: set[int] = set()
 
-        for raw_id in tier.get("level_ids", []):
-            level_id = int(raw_id)
+        if tier is not None:
+            for raw_id in tier.get("level_ids", []):
+                level_id = int(raw_id)
+                if level_id not in seen_candidates:
+                    candidate_specs.append((level_id, str(tier["name"]), "gddp"))
+                    seen_candidates.add(level_id)
+
+        for level_id in discovery_ids:
+            if level_id not in seen_candidates:
+                candidate_specs.append((level_id, "GDDL discovery", "gddl_discovery"))
+                seen_candidates.add(level_id)
+
+        for level_id, tier_name, source in candidate_specs:
             if level_id in played:
+                continue
+            if source == "gddl_discovery" and level_id in selected_discovery_ids:
                 continue
             record = gddl_levels.get(str(level_id))
             if not isinstance(record, dict) or not record.get("available", True):
@@ -196,7 +230,11 @@ def build_skill_recommendations(
                 if observed:
                     capacity += weight * float(observed["estimated_rating"])
                     confidence += weight * float(observed["confidence"])
-                    weak_focus += weight * max(0.0, -float(observed["relative_to_overall"])) * float(observed["confidence"])
+                    weak_focus += (
+                        weight
+                        * max(0.0, -float(observed["relative_to_overall"]))
+                        * float(observed["confidence"])
+                    )
                 else:
                     capacity += weight * float(overall)
 
@@ -205,7 +243,11 @@ def build_skill_recommendations(
             if lane == "stretch":
                 fit += min(12.0, weak_focus * 4.0)
             fit += confidence * 5.0
-            rating_count = int(record.get("rating_count") or 0)
+            try:
+                rating_count = max(0, int(record.get("rating_count") or 0))
+            except (TypeError, ValueError, OverflowError):
+                rating_count = 0
+
             tag_items = sorted(normalized_tags.items(), key=lambda item: (-item[1], item[0]))
             top_tags = [
                 {"tag": tag, "label": TAG_LABELS[tag], "share": round(weight, 3)}
@@ -213,7 +255,7 @@ def build_skill_recommendations(
             ]
             focus_tags = [
                 TAG_LABELS[tag]
-                for tag, weight in tag_items
+                for tag, _ in tag_items
                 if tag in skills and float(skills[tag]["relative_to_overall"]) < -0.25
             ]
             confidence_label = "high" if confidence >= 0.7 else "medium" if confidence >= 0.4 else "low"
@@ -232,7 +274,8 @@ def build_skill_recommendations(
             candidates.append({
                 "level_id": level_id,
                 "name": record.get("name") or f"Level {level_id}",
-                "tier": tier["name"],
+                "tier": tier_name,
+                "source": source,
                 "gddl_rating": round(level_rating, 3),
                 "rating_count": rating_count,
                 "best_progress": progress.get(level_id, 0),
@@ -248,8 +291,14 @@ def build_skill_recommendations(
             })
 
         candidates.sort(key=lambda item: (
-            -item["fit_score"], -item["rating_count"], item["level_id"],
+            -item["fit_score"],
+            -item["rating_count"],
+            0 if item["source"] == "gddp" else 1,
+            item["level_id"],
         ))
         results[lane] = candidates[:limit]
+        selected_discovery_ids.update(
+            item["level_id"] for item in results[lane] if item["source"] == "gddl_discovery"
+        )
 
     return results
