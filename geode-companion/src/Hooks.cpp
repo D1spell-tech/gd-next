@@ -152,8 +152,8 @@ class $modify(GDNextTelemetryPlayLayer, PlayLayer) {
         bool classicLevel = true;
     };
 
-    bool init(GJGameLevel* level, bool useReplay) {
-        if (!PlayLayer::init(level, useReplay)) return false;
+    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
+        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
         auto& recorder = TelemetryRecorder::get();
         auto fields = m_fields.self();
         fields->classicLevel = !this->m_isPlatformer;
