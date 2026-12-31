@@ -2,7 +2,7 @@
 
 ## Product boundary
 
-GD Next is an internet-connected desktop client, not a hosted web service. Version 0.3.0 is a Python CLI prototype; the planned product is a desktop GUI built on the same Python core. No dedicated GD Next server is required for the initial product.
+GD Next is an internet-connected desktop client, not a hosted web service. Version 0.4.0 is a desktop prototype with an optional PySide6 front end; the planned product is a desktop GUI built on the same Python core. No dedicated GD Next server is required for the initial product.
 
 The client combines two kinds of data:
 
@@ -50,8 +50,9 @@ Optional Geode companion --> explicit local telemetry export --+
 
 - **Python core** owns save parsing, API clients, public metadata caching, profile estimation, feedback storage, and recommendation ranking.
 - **SQLite feedback store** is local to `data/feedback.sqlite3`; it is read only by the client and is never part of API requests.
+- **Application service** exposes structured analysis reports independently of the CLI and presentation layer.
 - **CLI** remains useful for diagnostics, automation, and development.
-- **Desktop GUI** will call the Python core directly; it should not duplicate recommendation logic or rely on parsing CLI text output.
+- **Desktop GUI** calls the same application service directly; it does not duplicate recommendation logic or parse CLI output. PySide6 is optional and is imported only when the GUI command is used.
 - **Geode companion** is a separate optional data-collection module. Its first integration should export a documented local JSON format that the desktop client can import. No cloud relay is needed.
 - **Hosted backend** is out of scope for the initial desktop product. It would only become necessary for features such as cross-device cloud sync, shared profiles, or centralized accounts.
 

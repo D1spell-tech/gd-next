@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .application import analyze_save
 from .audit import build_catalog_audit
 from .feedback import (
     FeedbackError,
@@ -245,91 +246,14 @@ def command_analyze(args: argparse.Namespace) -> int:
     save_path = Path(args.save).expanduser() if args.save else default_save_path()
     data_dir = Path(args.data_dir)
     try:
-        save = load_save(save_path)
-        profile = extract_profile(save)
-        feedback = load_feedback_map(_feedback_database(data_dir))
-        profile = merge_feedback_into_profile(profile, feedback)
-        tiers = load_main_tiers(data_dir / "main-list.json")
-        baseline = build_recommendations(profile, tiers, limit=args.limit, feedback=feedback)
-
-        gddl_cache_path = data_dir / "gddl-levels.json"
-        gddl_levels = load_gddl_catalog(gddl_cache_path) if gddl_cache_path.exists() else {}
-        discovery_ids = load_gddl_discovery_ids(data_dir / "gddl-discovery.json")
-        skill_profile = build_skill_profile(profile, gddl_levels) if gddl_levels else None
-        personalized = (
-            build_skill_recommendations(
-                profile, tiers, gddl_levels, skill_profile,
-                limit=args.limit, discovery_level_ids=discovery_ids, feedback=feedback,
-            )
-            if skill_profile else {"comfort": [], "stretch": [], "reach": []}
-        )
-        ranked_for_audit = (
-            personalized
-            if skill_profile and skill_profile.get("personalization_ready")
-            else {"comfort": [], "stretch": [], "reach": []}
-        )
-        catalog_audit = build_catalog_audit(
-            profile,
-            tiers,
-            gddl_levels,
-            discovery_level_ids=discovery_ids,
-            personalized_recommendations=ranked_for_audit,
-        )
-        personalized_ready = bool(
-            skill_profile
-            and skill_profile.get("personalization_ready")
-            and any(personalized.values())
-        )
-        result = dict(baseline)
-        result["skill_profile"] = skill_profile
-        result["skill_catalog_coverage"] = {
-            "gddp_level_ids": len({
-                int(level_id) for tier in tiers for level_id in tier["level_ids"]
-            }),
-            "cached_gddl_levels": len(gddl_levels),
-            "discovery_level_ids": len(discovery_ids),
-            "completed_levels_with_gddl_data": skill_profile["rated_completed_levels"] if skill_profile else 0,
-            "completed_levels_with_skill_tags": skill_profile["tagged_completed_levels"] if skill_profile else 0,
-            "completed_online_levels": len(profile["online_completed_ids"]),
-            "completed_ids_in_cache": sum(
-                1 for level_id in profile["online_completed_ids"] if str(level_id) in gddl_levels
-            ),
-        }
-        result["personalized_recommendations"] = personalized
-        result["catalog_audit"] = catalog_audit
-        result["feedback_summary"] = {
-            "records": len(feedback),
-            "played": sum(1 for item in feedback.values() if item.get("status") == "played"),
-            "completed": sum(1 for item in feedback.values() if item.get("status") == "completed"),
-            "disliked": sum(1 for item in feedback.values() if item.get("preference") == "disliked"),
-            "difficulty_rated": sum(1 for item in feedback.values() if item.get("difficulty")),
-        }
-        result["personalized"] = personalized_ready
-        if personalized_ready:
-            merged_recommendations = {
-                "finish_first": baseline["recommendations"]["finish_first"],
-            }
-            lane_modes = {"finish_first": "gddp_progress"}
-            for lane in ("comfort", "stretch", "reach"):
-                if personalized[lane]:
-                    merged_recommendations[lane] = personalized[lane]
-                    lane_modes[lane] = "gddl_skill_fit"
-                else:
-                    merged_recommendations[lane] = baseline["recommendations"][lane]
-                    lane_modes[lane] = "gddp_fallback"
-            result["recommendations"] = merged_recommendations
-            result["recommendation_modes"] = lane_modes
-            result["method"] = (
-                "Personalized GDDL skill fit where cached data is available; other lanes use the "
-                "GDDP tier baseline. Skill estimates use completed-level ratings and community tag "
-                "shares, with sparse observations shrunk toward the overall completed-level rating."
-            )
-        else:
-            result["recommendation_modes"] = {key: "gddp_baseline" for key in baseline["recommendations"]}
-            result["method"] = baseline["method"]
+        result = analyze_save(save_path, data_dir, limit=args.limit)
     except (SaveFileError, CatalogError, GDDLError, FeedbackError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
+
+    catalog_audit = result["catalog_audit"]
+    skill_profile = result["skill_profile"]
+    coverage = result["skill_catalog_coverage"]
 
     if args.json:
         _print_json(result)
@@ -438,6 +362,26 @@ def command_analyze(args: argparse.Namespace) -> int:
     print(f"  {result['method']}")
     print("  Save and feedback data remain local; only public level metadata is downloaded.")
     return 0
+
+
+def command_gui(args: argparse.Namespace) -> int:
+    save_path = Path(args.save).expanduser() if args.save else default_save_path()
+    try:
+        from .gui import run_gui
+    except ModuleNotFoundError as exc:
+        if exc.name and exc.name.startswith("PySide6"):
+            print(
+                'Desktop UI requires the optional dependency. Install it with: '
+                'python -m pip install -e ".[gui]"',
+                file=sys.stderr,
+            )
+            return 2
+        raise
+    try:
+        return run_gui(save_path, args.data_dir, limit=args.limit)
+    except (SaveFileError, CatalogError, GDDLError, FeedbackError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
 
 
 def command_verify_cache(args: argparse.Namespace) -> int:
@@ -566,6 +510,12 @@ def build_parser() -> argparse.ArgumentParser:
     analyze_parser.add_argument("--limit", type=int, default=5, choices=range(1, 21), metavar="1..20")
     analyze_parser.add_argument("--json", action="store_true", help="Print machine-readable JSON.")
     analyze_parser.set_defaults(func=command_analyze)
+
+    gui_parser = subparsers.add_parser("gui", help="Open the optional desktop interface.")
+    gui_parser.add_argument("save", nargs="?", help="Path to CCGameManager.dat; auto-detected if omitted.")
+    gui_parser.add_argument("--data-dir", type=Path, default=_default_data_dir())
+    gui_parser.add_argument("--limit", type=int, default=5, choices=range(1, 21), metavar="1..20")
+    gui_parser.set_defaults(func=command_gui)
 
     feedback_parser = subparsers.add_parser(
         "feedback", help="Store and manage local per-level player feedback."

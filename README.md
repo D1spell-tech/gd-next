@@ -2,7 +2,7 @@
 
 **GD Next** is a Python-based Geometry Dash profile analyzer and adaptive level recommender. It combines player data from a local game save with online public progression catalogs, ratings, and community skill tags.
 
-Version `0.3.0` is currently a command-line prototype. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
+Version `0.4.0` is a desktop prototype with an optional PySide6 UI and the original CLI. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
 
 ## Why this project exists
 
@@ -32,6 +32,7 @@ The recommender has three lanes:
 - Stores per-level player feedback in local SQLite: played/completed status, difficulty, preference, notes, and manual ranking adjustments.
 - Partial feedback updates preserve other fields; feedback can be shown, listed, or cleared through the CLI.
 - Merges manual played/completed marks into the in-memory profile without modifying the Geometry Dash save; disliked levels are excluded from recommendations.
+- Provides an optional PySide6 desktop UI with a profile overview, recommendation cards, local catalog search, ID copying, and feedback controls.
 - Builds per-skill estimates from the GDDL ratings of completed levels and their normalized community tag-vote shares. Sparse skill evidence is shrunk toward the player's overall rating.
 - Ranks **Comfort**, **Stretch**, and **Reach** candidates by the gap between each candidate's GDDL rating and the player's estimated ability in the candidate's tagged skill mix.
 - Explains the score and exposes a low/medium/high skill-match confidence label.
@@ -114,6 +115,17 @@ Machine-readable output:
 gdnext analyze --json
 ```
 
+### Desktop interface
+
+Install the optional PySide6 dependency and start the desktop UI:
+
+```powershell
+python -m pip install -e ".[gui]"
+gdnext gui
+```
+
+The desktop UI uses the same Python analysis service as the CLI. It includes the player overview, Finish First / Comfort / Stretch / Reach cards, local catalog search and filters, ID copying, feedback actions, notes, and manual ranking adjustments. PySide6 is optional; the CLI-only installation does not need it.
+
 ### Player feedback
 
 Mark a level as played or completed:
@@ -188,10 +200,11 @@ The project intentionally does not depend on the GDBrowser proxy for core data. 
 
 ### 0.4 — Desktop interface
 
-- [ ] Build a desktop GUI on top of the existing Python core
-- [ ] Profile overview and recommendation cards
-- [ ] Searchable level catalog and filters
-- [ ] One-click copy of level IDs and links to trusted level pages
+- [x] Add a first desktop GUI on top of the existing Python core (PySide6)
+- [x] Profile overview and Finish First / Comfort / Stretch / Reach recommendation cards
+- [x] Search the local level catalog and filter by source
+- [x] Copy level IDs, record feedback, add notes, and adjust ranking manually
+- [ ] Links to verified level pages
 - [ ] Optional import of a Geode attempt-history export
 
 ### 0.5 — Optional telemetry companion
