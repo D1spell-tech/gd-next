@@ -210,6 +210,23 @@ def command_telemetry_summary(args: argparse.Namespace) -> int:
             if int(value.get("level_id") or 0) == args.level_id
         }
     summary = summarize_telemetry(telemetry)
+    consistency = build_telemetry_consistency(telemetry)
+    goals = build_telemetry_training_goals(telemetry, gddl_levels)
+    ordered = sorted(
+        telemetry.values(),
+        key=lambda item: (item["last_played_ms"], item["total_attempts"]),
+        reverse=True,
+    )
+
+    if args.json:
+        _print_json({
+            "summary": summary,
+            "consistency": consistency,
+            "training_goals": goals,
+            "levels": ordered[:100],
+        })
+        return 0
+
     if not telemetry:
         print("No matching local practice telemetry found.")
         return 0
@@ -223,7 +240,6 @@ def command_telemetry_summary(args: argparse.Namespace) -> int:
     print(f"Completions:         {summary['completions']}")
     print(f"Abandoned runs:      {summary['abandons']}")
     print(f"Practice attempts:   {summary['practice_attempts']}")
-    consistency = build_telemetry_consistency(telemetry)
     if consistency["eligible_levels"]:
         print(
             f"Repeatability:       {consistency['median_consistency_score']:.1f}/100 "
@@ -242,7 +258,6 @@ def command_telemetry_summary(args: argparse.Namespace) -> int:
             "Repeatability:       Not enough evidence "
             "(need at least 5 retained normal full-run outcomes on an online level)."
         )
-    goals = build_telemetry_training_goals(telemetry, gddl_levels)
     if goals:
         print("")
         print("Cross-level practice themes:")
@@ -264,11 +279,6 @@ def command_telemetry_summary(args: argparse.Namespace) -> int:
             "(need the same dominant GDDL tag across 3 online levels with repeated hotspots)."
         )
     print("")
-    ordered = sorted(
-        telemetry.values(),
-        key=lambda item: (item["last_played_ms"], item["total_attempts"]),
-        reverse=True,
-    )
     for record in ordered[:25]:
         label = record["name"] or f"Level {record['level_id']}"
         print(
@@ -331,6 +341,9 @@ def command_feedback_show(args: argparse.Namespace) -> int:
     except FeedbackError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
+    if args.json:
+        _print_json({"level_id": args.level_id, "record": record})
+        return 0
     if record is None:
         print(f"No feedback stored for level {args.level_id}.")
         return 0
@@ -347,6 +360,9 @@ def command_feedback_list(args: argparse.Namespace) -> int:
     except FeedbackError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
+    if args.json:
+        _print_json({"count": len(records), "records": records})
+        return 0
     if not records:
         print("No player feedback stored yet.")
         return 0
@@ -691,6 +707,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     telemetry_summary.add_argument("--level-id", type=int, help="Filter to one numeric level ID.")
     telemetry_summary.add_argument("--data-dir", type=Path, default=_default_data_dir())
+    telemetry_summary.add_argument("--json", action="store_true", help="Print structured telemetry JSON for desktop clients.")
     telemetry_summary.set_defaults(func=command_telemetry_summary)
 
     feedback_parser = subparsers.add_parser(
@@ -712,11 +729,13 @@ def build_parser() -> argparse.ArgumentParser:
     feedback_show = feedback_actions.add_parser("show", help="Show feedback for one level.")
     feedback_show.add_argument("level_id", type=int)
     feedback_show.add_argument("--data-dir", type=Path, default=_default_data_dir())
+    feedback_show.add_argument("--json", action="store_true", help="Print the feedback record as JSON.")
     feedback_show.set_defaults(func=command_feedback_show)
 
     feedback_list = feedback_actions.add_parser("list", help="List recent feedback records.")
     feedback_list.add_argument("--data-dir", type=Path, default=_default_data_dir())
     feedback_list.add_argument("--limit", type=int, default=50)
+    feedback_list.add_argument("--json", action="store_true", help="Print feedback records as JSON.")
     feedback_list.set_defaults(func=command_feedback_list)
 
     feedback_clear = feedback_actions.add_parser("clear", help="Delete all feedback for one level.")
