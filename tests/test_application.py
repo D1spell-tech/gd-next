@@ -40,7 +40,7 @@ def test_structured_analysis_uses_manual_completions_and_returns_ui_ready_data()
     assert report["feedback_summary"]["records"] == 3
     assert report["feedback_summary"]["completed"] == 1
     assert report["recommendations"]["comfort"]
-    assert report["recommendation_modes"]["finish_first"] == "gddp_progress"
+    assert report["recommendation_modes"]["finish_first"] == "gddp_baseline"
     assert {"finish_first", "comfort", "stretch", "reach"}.issubset(report["recommendations"])
 
 
