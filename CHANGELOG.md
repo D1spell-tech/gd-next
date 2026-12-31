@@ -4,7 +4,7 @@
 
 - Added a UI-agnostic application service returning structured analysis reports for multiple front ends.
 - Added an optional PySide6 desktop window with player overview and Finish First / Comfort / Stretch / Reach tabs.
-- Added local catalog search with GDDP / discovery filters, ID copying, per-level feedback actions, notes, and manual rank adjustments.
+- Added local catalog search with GDDP / discovery filters, ID copying, verified GDDL level-page links for cached records, per-level feedback actions, notes, and manual rank adjustments.
 - Kept PySide6 optional so CLI-only installations do not install GUI dependencies.
 
 ## 0.3.0 — Local player feedback

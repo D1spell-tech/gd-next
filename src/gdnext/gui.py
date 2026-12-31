@@ -6,7 +6,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -73,14 +74,19 @@ class CatalogDialog(QDialog):
         root.addWidget(self.table, 1)
 
         footer = QHBoxLayout()
-        copy_button = QPushButton("Copy selected ID")
+        self.copy_button = QPushButton("Copy selected ID")
+        self.open_button = QPushButton("Open GDDL page")
+        self.open_button.setEnabled(False)
         close_button = QPushButton("Close")
-        footer.addWidget(copy_button)
+        footer.addWidget(self.copy_button)
+        footer.addWidget(self.open_button)
         footer.addStretch(1)
         footer.addWidget(close_button)
         root.addLayout(footer)
 
-        copy_button.clicked.connect(self.copy_selected_id)
+        self.copy_button.clicked.connect(self.copy_selected_id)
+        self.open_button.clicked.connect(self.open_selected_page)
+        self.table.itemSelectionChanged.connect(self._update_selection_actions)
         close_button.clicked.connect(self.accept)
         self.search.textChanged.connect(lambda _text: self.apply_filters())
         self.source_filter.currentTextChanged.connect(lambda _text: self.apply_filters())
@@ -130,9 +136,16 @@ class CatalogDialog(QDialog):
             self.table.insertRow(row)
             values = [name, str(level_id), tier_label, rating_text, votes_text]
             for column, value in enumerate(values):
-                self.table.setItem(row, column, QTableWidgetItem(value))
+                item = QTableWidgetItem(value)
+                if column == 1:
+                    item.setData(
+                        Qt.ItemDataRole.UserRole,
+                        bool(record) and bool(record.get("available", True)),
+                    )
+                self.table.setItem(row, column, item)
         self.table.setSortingEnabled(True)
         self.apply_filters()
+        self._update_selection_actions()
 
     def apply_filters(self) -> None:
         query = self.search.text().strip().casefold()
@@ -150,11 +163,31 @@ class CatalogDialog(QDialog):
             )
             self.table.setRowHidden(row, not (matches_text and matches_source))
 
-    def copy_selected_id(self) -> None:
+    def _selected_id_item(self) -> QTableWidgetItem | None:
         selected = self.table.selectionModel().selectedRows()
-        if selected:
-            row = selected[0].row()
-            QApplication.clipboard().setText(self.table.item(row, 1).text())
+        if not selected:
+            return None
+        return self.table.item(selected[0].row(), 1)
+
+    def _update_selection_actions(self) -> None:
+        item = self._selected_id_item()
+        self.copy_button.setEnabled(item is not None)
+        self.open_button.setEnabled(
+            item is not None and bool(item.data(Qt.ItemDataRole.UserRole))
+        )
+
+    def copy_selected_id(self) -> None:
+        item = self._selected_id_item()
+        if item is not None:
+            QApplication.clipboard().setText(item.text())
+
+    def open_selected_page(self) -> None:
+        item = self._selected_id_item()
+        if item is None or not bool(item.data(Qt.ItemDataRole.UserRole)):
+            return
+        url = QUrl(f"https://gdladder.com/level/{item.text()}")
+        if not QDesktopServices.openUrl(url):
+            QMessageBox.warning(self, "Could not open level page", url.toString())
 
 
 class MainWindow(QMainWindow):
@@ -297,6 +330,13 @@ class MainWindow(QMainWindow):
                 QApplication.clipboard().setText(value)
         )
         controls.addWidget(copy_button)
+        if "gddl_rating" in record:
+            open_button = QPushButton("Open GDDL page")
+            open_button.clicked.connect(
+                lambda _checked=False, level_id=int(record["level_id"]):
+                    self.open_gddl_page(level_id)
+            )
+            controls.addWidget(open_button)
 
         action = QComboBox()
         action.addItem("Record feedback…", None)
@@ -326,6 +366,11 @@ class MainWindow(QMainWindow):
         controls.addWidget(note_button)
         layout.addLayout(controls)
         return card
+
+    def open_gddl_page(self, level_id: int) -> None:
+        url = QUrl(f"https://gdladder.com/level/{int(level_id)}")
+        if not QDesktopServices.openUrl(url):
+            QMessageBox.warning(self, "Could not open level page", url.toString())
 
     def apply_feedback(self, level_id: int, action: Any) -> None:
         if not action:

@@ -124,7 +124,7 @@ python -m pip install -e ".[gui]"
 gdnext gui
 ```
 
-The desktop UI uses the same Python analysis service as the CLI. It includes the player overview, Finish First / Comfort / Stretch / Reach cards, local catalog search and filters, ID copying, feedback actions, notes, and manual ranking adjustments. PySide6 is optional; the CLI-only installation does not need it.
+The desktop UI uses the same Python analysis service as the CLI. It includes the player overview, Finish First / Comfort / Stretch / Reach cards, local catalog search and filters, ID copying, verified GDDL level-page links for cached records, feedback actions, notes, and manual ranking adjustments. PySide6 is optional; the CLI-only installation does not need it.
 
 ### Player feedback
 
@@ -204,7 +204,7 @@ The project intentionally does not depend on the GDBrowser proxy for core data. 
 - [x] Profile overview and Finish First / Comfort / Stretch / Reach recommendation cards
 - [x] Search the local level catalog and filter by source
 - [x] Copy level IDs, record feedback, add notes, and adjust ranking manually
-- [ ] Links to verified level pages
+- [x] Open verified GDDL level pages for cached records
 - [ ] Optional import of a Geode attempt-history export
 
 ### 0.5 — Optional telemetry companion

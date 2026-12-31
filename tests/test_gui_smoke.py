@@ -49,6 +49,8 @@ def test_catalog_dialog_loads_local_levels_and_applies_search_filters(tmp_path):
         assert dialog.table.item(0, 0).text() == "Smoke Test Level"
         assert dialog.table.item(0, 1).text() == "123456"
         assert dialog.table.item(0, 2).text() == "Beginner"
+        dialog.table.selectRow(0)
+        assert dialog.open_button.isEnabled() is True
 
         dialog.search.setText("123456")
         assert dialog.table.isRowHidden(0) is False
