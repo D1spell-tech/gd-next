@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 — Local practice telemetry import
+
+- Added a validated, idempotent importer for Practice Coach v1 `saved.json` exports.
+- Added a separate SQLite telemetry archive that preserves lifetime counters and deduplicated retained attempts.
+- Distinguished deaths, completions, abandoned runs, practice attempts, and normal-mode completions.
+- Added preliminary 5%-wide death-hotspot summaries, CLI import/summary commands, and a Practice data GUI tab.
+- Merged online attempts and retained normal-mode clears into the in-memory profile without writing to the Geometry Dash save.
+- Documented the local telemetry interchange format and privacy boundaries.
+
 ## 0.4.0 — Desktop GUI preview
 
 - Added a UI-agnostic application service returning structured analysis reports for multiple front ends.

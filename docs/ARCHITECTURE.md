@@ -2,7 +2,7 @@
 
 ## Product boundary
 
-GD Next is an internet-connected desktop client, not a hosted web service. Version 0.4.0 is a desktop prototype with an optional PySide6 front end; the planned product is a desktop GUI built on the same Python core. No dedicated GD Next server is required for the initial product.
+GD Next is an internet-connected desktop client, not a hosted web service. Version 0.5.0 is a desktop prototype with an optional PySide6 front end and local practice-history import; the planned product is a desktop GUI built on the same Python core. No dedicated GD Next server is required for the initial product.
 
 The client combines two kinds of data:
 
@@ -50,6 +50,7 @@ Optional Geode companion --> explicit local telemetry export --+
 
 - **Python core** owns save parsing, API clients, public metadata caching, profile estimation, feedback storage, and recommendation ranking.
 - **SQLite feedback store** is local to `data/feedback.sqlite3`; it is read only by the client and is never part of API requests.
+- **SQLite telemetry archive** is local to `data/telemetry.sqlite3`; Practice Coach v1 exports are imported only after an explicit user action. Attempt records are never sent to GDDL/GDDP.
 - **Application service** exposes structured analysis reports independently of the CLI and presentation layer.
 - **CLI** remains useful for diagnostics, automation, and development.
 - **Desktop GUI** calls the same application service directly; it does not duplicate recommendation logic or parse CLI output. PySide6 is optional and is imported only when the GUI command is used.
@@ -75,6 +76,6 @@ The three lanes have different roles:
 - The opt-in `--include-completed` flag sends individual completed level IDs to GDDL as metadata lookups; the service can see those queried IDs.
 - The independent `--include-discovery` flag sends only generic public search parameters and does not access the local save.
 - Keep downloaded public metadata separate from private player data. The local `data/` cache and SQLite feedback database are excluded from Git.
-- Feedback stays on the device; it is not included in GDDL/GDDP requests, the save file, or any upload.
+- Feedback and imported attempt history stay on the device; they are not included in GDDL/GDDP requests, the save file, or any upload. `--include-completed` may send individual online IDs inferred from local normal-mode clears, but never attempt timestamps, death positions, the export file, or the database.
 - Any future Geode telemetry export must be explicit, local, and user-controlled by default.
 - Never commit `.dat` saves, profile exports, tokens, or user-generated telemetry.

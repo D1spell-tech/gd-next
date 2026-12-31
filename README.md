@@ -2,7 +2,7 @@
 
 **GD Next** is a Python-based Geometry Dash profile analyzer and adaptive level recommender. It combines player data from a local game save with online public progression catalogs, ratings, and community skill tags.
 
-Version `0.4.0` is a desktop prototype with an optional PySide6 UI and the original CLI. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
+Version `0.5.0` is a desktop prototype with local Geode / Practice Coach attempt-history import. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
 
 ## Why this project exists
 
@@ -126,6 +126,20 @@ gdnext gui
 
 The desktop UI uses the same Python analysis service as the CLI. It includes the player overview, Finish First / Comfort / Stretch / Reach cards, local catalog search and filters, ID copying, verified GDDL level-page links for cached records, feedback actions, notes, and manual ranking adjustments. PySide6 is optional; the CLI-only installation does not need it.
 
+### Importing practice history
+
+GD Next can import a local Practice Coach v1 `saved.json` export into its own SQLite archive.
+
+```powershell
+gdnext telemetry import "C:\path\to\saved.json"
+gdnext telemetry summary
+gdnext telemetry summary --level-id 123456
+```
+
+The importer preserves lifetime counters and retained attempt records, distinguishing deaths, completions, manual abandons/restarts, and practice-mode attempts. Re-importing the same file is safe and does not duplicate records. The desktop UI includes a Practice data tab with attempt counts and preliminary death-hotspot intervals.
+
+Attempt history stays on the device in `data/telemetry.sqlite3`. The source export and Geometry Dash save are read-only. Practice-only clears do not count as level completions; a retained normal-mode clear can update the local profile. No telemetry is sent over the network.
+
 ### Player feedback
 
 Mark a level as played or completed:
@@ -209,9 +223,12 @@ The project intentionally does not depend on the GDBrowser proxy for core data. 
 
 ### 0.5 — Optional telemetry companion
 
-- [ ] Separate Geode mod for attempt/death section statistics
-- [ ] Explicit opt-in; local export to GD Next
-- [ ] No changes to gameplay or save files
+- [x] Import Practice Coach v1 `saved.json` into a separate local SQLite archive
+- [x] Idempotently preserve retained attempts, deaths, completions, and abandons
+- [x] Add a Practice data tab with preliminary death-hotspot intervals
+- [ ] Build a dedicated optional Geode companion that emits the same documented JSON contract
+- [ ] Require explicit opt-in inside the mod before collecting or exporting telemetry
+- [ ] No gameplay or save-file modifications
 
 ## Development
 
@@ -224,7 +241,7 @@ python -m pytest
 
 ## Privacy
 
-GD Next is designed as a connected desktop client, not a hosted web service. It contacts GitHub's raw-content host when you run `sync-catalog` and `gdladder.com` when you run `sync-gddl`. By default, GDDL lookups cover the public GDDP candidate IDs. The opt-in `--include-completed` option sends individual completed level IDs as GDDL metadata lookups and prioritizes public GDDP candidates in the current and next two tiers. The separate `--include-discovery` option makes generic public GDDL search requests for popular rated solo demons; it does not read or send the local save. The GDDL service can observe requested IDs, but never receives the save file, username, attempt totals, derived skill profile, or recommendations. The `data/` directory is ignored by Git. The SQLite feedback database (`data/feedback.sqlite3`) stays on the device and is never sent over the network. Do not commit save files, exported profile data, API keys, or personal telemetry.
+GD Next is designed as a connected desktop client, not a hosted web service. It contacts GitHub's raw-content host when you run `sync-catalog` and `gdladder.com` when you run `sync-gddl`. By default, GDDL lookups cover the public GDDP candidate IDs. The opt-in `--include-completed` option sends individual completed level IDs as GDDL metadata lookups and prioritizes public GDDP candidates in the current and next two tiers. The separate `--include-discovery` option makes generic public GDDL search requests for popular rated solo demons; it does not read or send the local save. The GDDL service can observe requested IDs, but never receives the save file, username, attempt totals, derived skill profile, or recommendations. The `data/` directory is ignored by Git. The SQLite feedback database (`data/feedback.sqlite3`) and attempt-history archive (`data/telemetry.sqlite3`) stay on the device and are never sent over the network. Importing `saved.json` is an explicit user action; the source file is read-only and is not uploaded. Do not commit save files, exported profile data, API keys, or personal telemetry.
 
 The current save-import workflow does not require Geometry Dash account credentials or an OAuth login. Private player data stays on the device; only public catalog lookups and the explicitly requested completed-level ID lookups use the network.
 
