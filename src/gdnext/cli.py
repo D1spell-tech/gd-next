@@ -524,7 +524,7 @@ def command_gui(args: argparse.Namespace) -> int:
     if executable is None:
         print(
             "The Rust desktop application was not found. Download the matching "
-            "Windows/Linux bundle from https://github.com/D1spell-tech/gd-next/releases/latest "
+            "Windows/Linux bundle from https://github.com/D1spell-tech/gd-next/releases/tag/v0.7.0 "
             "or put gd-next-ui next to the gdnext command.",
             file=sys.stderr,
         )

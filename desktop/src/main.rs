@@ -441,6 +441,8 @@ impl eframe::App for GdNextApp {
             });
         });
 
+        egui::TopBottomPanel::bottom("status").show(&context, |ui| { ui.label(&self.status); });
+
         egui::SidePanel::left("navigation").resizable(false).exact_width(170.0).show(&context, |ui| {
             ui.add_space(8.0);
             for (page, label) in [
@@ -462,7 +464,6 @@ impl eframe::App for GdNextApp {
             Page::Practice => self.draw_practice(ui, report.as_ref()),
             Page::Data => self.draw_data(ui),
         });
-        egui::TopBottomPanel::bottom("status").show(&context, |ui| { ui.label(&self.status); });
     }
 }
 
