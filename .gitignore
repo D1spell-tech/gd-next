@@ -5,3 +5,7 @@ __pycache__/
 data/
 *.dat
 .env
+
+# Geode companion build outputs
+geode-companion/build-*/
+geode-companion/cmake-build-*/

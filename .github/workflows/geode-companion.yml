@@ -1,0 +1,35 @@
+name: Build Geode companion
+
+on:
+  push:
+    paths:
+      - "geode-companion/**"
+      - ".github/workflows/geode-companion.yml"
+      - "LICENSE"
+  pull_request:
+    paths:
+      - "geode-companion/**"
+      - ".github/workflows/geode-companion.yml"
+      - "LICENSE"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [win, android64]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build Geode mod
+        uses: geode-sdk/build-geode-mod-docker@v1
+        with:
+          path: geode-companion
+          target: ${{ matrix.target }}
+          sdk: given
+          upload: true

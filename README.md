@@ -221,6 +221,16 @@ The project intentionally does not depend on the GDBrowser proxy for core data. 
 - [x] Open verified GDDL level pages for cached records
 - [ ] Optional import of a Geode attempt-history export
 
+## Optional Geode companion
+
+A separate mod lives in `geode-companion/`. It does not collect or write anything until the player explicitly enables `Enable attempt telemetry` in the mod settings. Collection is off by default. The companion writes attempt records to its own Geode `saved.json`, which can then be imported:
+
+```powershell
+gdnext telemetry import "C:\path\to\saved.json"
+```
+
+The mod does not read or modify `CCGameManager.dat`, makes no network requests, and never uploads attempt history. Turning off the main setting stops new collection. Previously recorded data remains in the mod's own save file until removed through Geode's mod-data controls.
+
 ### 0.5 — Optional telemetry companion
 
 - [x] Import Practice Coach v1 `saved.json` into a separate local SQLite archive
