@@ -48,9 +48,11 @@ jobs:
       - name: Read mod version
         id: meta
         shell: bash
-        run: echo "version=$(jq -r '.version' geode-companion/mod.json)" >> "$GITHUB_OUTPUT"
-      - name: Download platform builds
-        uses: actions/download-artifact@v8
+        run: |
+          version="$(jq -r '.version' geode-companion/mod.json)"
+          version="${version#v}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v8
         with:
           pattern: geode-build-*
           path: release-downloads
@@ -67,6 +69,15 @@ jobs:
           cp "$windows_file" release/gdnext-telemetry-windows.geode
           cp "$android_file" release/gdnext-telemetry-android64.geode
           sha256sum release/*.geode
+      - name: Remove malformed tag from the initial publication
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          legacy_tag="gdnext-telemetry-vv${{ steps.meta.outputs.version }}"
+          if gh release view "$legacy_tag" >/dev/null 2>&1; then
+            gh release delete "$legacy_tag" --yes --cleanup-tag
+          fi
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
