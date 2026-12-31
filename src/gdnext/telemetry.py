@@ -44,8 +44,17 @@ def _percent(value: Any, label: str) -> float:
 
 
 def _parse_export(payload: Any) -> list[dict[str, Any]]:
-    if not isinstance(payload, dict) or payload.get("v") != SUPPORTED_SCHEMA_VERSION:
-        version = payload.get("v") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict):
+        raise TelemetryError("Telemetry export root must be a JSON object.")
+
+    # Geode's Mod::setSavedValue stores custom values under their named key
+    # inside saved.json. Practice Coach uses the key "stats". Also accept the
+    # extracted stats object directly for users who exported only that value.
+    if "v" not in payload and isinstance(payload.get("stats"), dict):
+        payload = payload["stats"]
+
+    if payload.get("v") != SUPPORTED_SCHEMA_VERSION:
+        version = payload.get("v")
         raise TelemetryError(f"Unsupported Practice Coach export version {version!r}; expected v=1.")
     raw_levels = payload.get("levels")
     if not isinstance(raw_levels, dict):
