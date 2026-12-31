@@ -59,6 +59,17 @@ def test_practice_coach_import_is_local_idempotent_and_summarizes_attempts(tmp_p
     assert summarize_telemetry(telemetry)["lifetime_attempts"] == 4
 
 
+def test_geode_saved_json_stats_wrapper_is_supported(tmp_path):
+    source = tmp_path / "saved.json"
+    database = tmp_path / "telemetry.sqlite3"
+    source.write_text(json.dumps({"stats": _export()}), encoding="utf-8")
+
+    result = import_practice_coach_export(source, database)
+    assert result["levels_seen"] == 1
+    assert result["attempts_added"] == 3
+    assert "practice-coach:online:123456" in load_telemetry_map(database)
+
+
 def test_telemetry_marks_online_levels_played_and_only_normal_clears_completed(tmp_path):
     source = tmp_path / "saved.json"
     database = tmp_path / "telemetry.sqlite3"
