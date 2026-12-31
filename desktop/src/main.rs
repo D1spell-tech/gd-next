@@ -579,8 +579,14 @@ fn download_verified_update(info: &UpdateInfo, data_dir: &Path) -> Result<PathBu
         .error_for_status()
         .map_err(|error| format!("The update server returned an error: {error}"))?;
 
-    let bytes = response
-        .bytes()
+    if response.content_length().is_some_and(|length| length != info.size) {
+        return Err("The update server reported a package size that does not match the release metadata.".to_owned());
+    }
+
+    let mut bytes = Vec::with_capacity(info.size as usize);
+    response
+        .take(info.size.saturating_add(1))
+        .read_to_end(&mut bytes)
         .map_err(|error| format!("Could not read the update package: {error}"))?;
 
     if bytes.len() as u64 != info.size {
