@@ -194,7 +194,9 @@ def build_skill_recommendations(
 
     GDDP continues to define the baseline progression tier for each lane. The
     bounded discovery sample broadens every lane with public rated demon levels
-    outside GDDP. A discovery candidate appears in at most one final lane.
+    outside GDDP. A discovery candidate appears in at most one final lane. When
+    enough candidates are eligible, each five-item lane keeps at least three
+    GDDP recommendations and uses up to two discovery recommendations.
     """
     overall = skill_profile.get("overall_rating")
     skills: dict[str, dict[str, Any]] = skill_profile.get("skills", {})
@@ -386,6 +388,35 @@ def build_skill_recommendations(
             0 if item["source"] == "gddp" else 1,
             item["level_id"],
         ))
-        results[lane] = candidates[:limit]
+
+        # Keep curated GDDP progression as the primary source when enough
+        # eligible candidates exist. Discovery can use at most two slots in a
+        # five-item lane; any unfilled slots are backfilled from the other source.
+        discovery_slots = min(2, max(0, limit // 2))
+        gddp_candidates = [item for item in candidates if item["source"] == "gddp"]
+        discovery_candidates = [item for item in candidates if item["source"] == "gddl_discovery"]
+        selected = gddp_candidates[: limit - discovery_slots]
+        selected.extend(discovery_candidates[:discovery_slots])
+
+        if len(selected) < limit:
+            remaining_gddp = gddp_candidates[len(selected) - min(len(selected), len(gddp_candidates)):]
+            selected_ids = {item["level_id"] for item in selected}
+            remaining_gddp = [item for item in gddp_candidates if item["level_id"] not in selected_ids]
+            selected.extend(remaining_gddp[: limit - len(selected)])
+
+        if len(selected) < limit:
+            selected_ids = {item["level_id"] for item in selected}
+            remaining_discovery = [
+                item for item in discovery_candidates if item["level_id"] not in selected_ids
+            ]
+            selected.extend(remaining_discovery[: limit - len(selected)])
+
+        selected.sort(key=lambda item: (
+            -item["fit_score"],
+            -item["rating_count"],
+            0 if item["source"] == "gddp" else 1,
+            item["level_id"],
+        ))
+        results[lane] = selected[:limit]
 
     return results

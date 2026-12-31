@@ -134,6 +134,66 @@ def test_discovery_candidates_can_fill_all_three_lanes_without_duplicates():
 
 
 
+def test_gddp_remains_primary_while_discovery_supplements_each_lane():
+    save = {
+        "online_completed_ids": [1],
+        "played_online_ids": [1],
+    }
+    tiers = [
+        {"name": "Beginner", "required_levels": 2, "level_ids": [1, 2, 3, 4, 5]},
+        {"name": "Bronze", "required_levels": 1, "level_ids": [10, 11, 12, 13, 14]},
+        {"name": "Silver", "required_levels": 1, "level_ids": [20, 21, 22, 23, 24]},
+    ]
+    catalog = {
+        "1": {"rating": 10.0, "tags": {"wave": 1.0}},
+    }
+    for level_id in [2, 3, 4, 5, 10, 11, 12, 13, 14, 20, 21, 22, 23, 24]:
+        catalog[str(level_id)] = {
+            "name": f"GDDP {level_id}",
+            "rating": 10.0,
+            "rating_count": 50,
+            "tags": {"wave": 1.0},
+        }
+
+    discovery_ids = []
+    for first_id, rating in ((100, 8.75), (110, 10.5), (120, 12.5)):
+        for level_id in range(first_id, first_id + 5):
+            discovery_ids.append(level_id)
+            catalog[str(level_id)] = {
+                "name": f"Discovery {level_id}",
+                "rating": rating,
+                "rating_count": 50,
+                "tags": {"wave": 1.0},
+            }
+
+    skill_profile = {
+        "overall_rating": 10.0,
+        "skills": {
+            "wave": {
+                "estimated_rating": 10.0,
+                "relative_to_overall": 0.0,
+                "confidence": 0.5,
+            },
+        },
+    }
+    result = build_skill_recommendations(
+        save,
+        tiers,
+        catalog,
+        skill_profile,
+        discovery_level_ids=discovery_ids,
+    )
+
+    for lane in ("comfort", "stretch", "reach"):
+        recommendations = result[lane]
+        assert len(recommendations) == 5
+        assert sum(item["source"] == "gddp" for item in recommendations) == 3
+        assert sum(item["source"] == "gddl_discovery" for item in recommendations) == 2
+        assert [item["fit_score"] for item in recommendations] == sorted(
+            (item["fit_score"] for item in recommendations), reverse=True
+        )
+
+
 def test_difficulty_feedback_calibrates_skill_tags_and_manual_feedback_reranks():
     from gdnext.skill import build_feedback_skill_adjustments
 

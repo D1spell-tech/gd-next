@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1 — GDDP-first recommendation balance
+
+- Kept GDDP as the primary source in Comfort, Stretch, and Reach when enough eligible curated candidates exist.
+- Limited the five-item lanes to at most two GDDL Discovery recommendations, with remaining slots backfilled from GDDP first.
+- Preserved Discovery-only fallback when no eligible GDDP candidates are available.
+- Added regression coverage for source balance across all three lanes.
+
 ## 0.6.0 — Attempt-aware progression
 
 - Added normal-mode-only best-progress merging from local telemetry into Finish First.

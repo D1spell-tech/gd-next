@@ -2,7 +2,7 @@
 
 **GD Next** is a Python-based Geometry Dash profile analyzer and adaptive level recommender. It combines player data from a local game save with online public progression catalogs, ratings, and community skill tags.
 
-Version `0.6.0` is a desktop prototype with attempt-aware progression and local practice focus. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
+Version `0.6.1` is a desktop prototype with attempt-aware progression, local practice focus, and GDDP-first recommendation diversity. The intended product is an internet-connected desktop application with a GUI, built on the existing Python core. It does not need a dedicated GD Next server or hosted website: the client can query public data sources directly and keep the player's private data on the device.
 
 ## Why this project exists
 
@@ -27,7 +27,7 @@ The recommender has three lanes:
 - Rate-limits GDDL requests to one every 0.75 seconds (80 requests/minute), below its published base limit of 100 requests/minute.
 - Saves the GDDL cache atomically after every level. Interrupted syncs resume by skipping fresh cache entries; records older than 14 days are refreshed by default.
 - With `--include-completed`, syncs completed levels first, then prioritizes the current GDDP tier and the next two tiers before the remaining catalog.
-- With `--include-discovery`, searches GDDL's public rated solo-level catalog by popularity, stores a resumable bounded sample (250 IDs by default), and considers candidates outside GDDP in all three personalized lanes.
+- With `--include-discovery`, searches GDDL's public rated solo-level catalog by popularity, stores a resumable bounded sample (250 IDs by default), and considers candidates outside GDDP in all three personalized lanes. When enough GDDP candidates are eligible, each five-item lane retains at least three GDDP recommendations and uses up to two Discovery recommendations.
 - `gdnext verify-cache` reports unique GDDP cache completeness and the available/rated/tagged coverage of Comfort, Stretch, and Reach.
 - Stores per-level player feedback in local SQLite: played/completed status, difficulty, preference, notes, and manual ranking adjustments.
 - Partial feedback updates preserve other fields; feedback can be shown, listed, or cleared through the CLI.
@@ -40,7 +40,7 @@ The recommender has three lanes:
 
 Personalized rankings replace the GDDP baseline only after at least 8 completed levels have GDDL ratings, at least 6 of those have skill tags, and at least 3 distinct skills are represented. Until then, the app keeps the GDDP tier recommendations as the primary result and labels skill estimates provisional.
 
-**Interpretation caveat:** GDDL tag votes describe the community's view of what a level tests; they are not direct measurements of a player's mechanics. GD Next therefore labels its profile as an estimate, reports evidence coverage, and shrinks estimates with little evidence toward the overall completed-level rating. The progression baseline still uses the current and upcoming GDDP tiers. Version 0.2.3 adds a separate bounded sample of popular rated GDDL demons outside those curated tiers; it does not attempt to download the entire GDDL database.
+**Interpretation caveat:** GDDL tag votes describe the community's view of what a level tests; they are not direct measurements of a player's mechanics. GD Next therefore labels its profile as an estimate, reports evidence coverage, and shrinks estimates with little evidence toward the overall completed-level rating. The progression baseline still uses the current and upcoming GDDP tiers. A separate bounded sample of popular rated GDDL demons outside those curated tiers broadens the candidate pool without replacing GDDP when enough curated candidates are eligible; the sample does not attempt to download the entire GDDL database.
 
 The save contains per-level attempt totals and best percentages, but not the full sequence of attempts or exact death positions. Fine-grained practice analytics would require an optional Geode telemetry mod or manual feedback inside GD Next.
 

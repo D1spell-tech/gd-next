@@ -2,7 +2,7 @@
 
 ## Product boundary
 
-GD Next is an internet-connected desktop client, not a hosted web service. Version 0.5.0 is a desktop prototype with an optional PySide6 front end and local practice-history import; the planned product is a desktop GUI built on the same Python core. No dedicated GD Next server is required for the initial product.
+GD Next is an internet-connected desktop client, not a hosted web service. Version 0.6.1 is a desktop prototype with an optional PySide6 front end, local practice-history import, and GDDP-first recommendation balance; the planned product is a desktop GUI built on the same Python core. No dedicated GD Next server is required for the initial product.
 
 The client combines two kinds of data:
 
@@ -60,7 +60,7 @@ Optional Geode companion --> explicit local telemetry export --+
 
 ## Recommendation policy
 
-The ranker uses GDDP tiers to define the progression baseline for Comfort / Stretch / Reach, then uses GDDL ratings and community tag shares to estimate how each candidate compares with the player's demonstrated skill mix. An optional bounded GDDL discovery pool adds candidates outside the curated tiers; each discovered level is assigned to at most one lane to avoid repeating the same suggestion. For each skill, sparse completion evidence is shrunk toward the overall completed-level rating. Tag votes describe level demands, not player ability; inferred strengths and gaps must be shown with confidence and sample coverage. Any optional language model may explain or compare the ranked candidates but must never invent level IDs.
+The ranker uses GDDP tiers to define the progression baseline for Comfort / Stretch / Reach, then uses GDDL ratings and community tag shares to estimate how each candidate compares with the player's demonstrated skill mix. An optional bounded GDDL discovery pool adds candidates outside the curated tiers; each discovered level is assigned to at most one lane to avoid repeating the same suggestion. When at least three eligible GDDP candidates exist, a five-item lane reserves at least three slots for GDDP and uses up to two for discovery; unfilled slots are backfilled from remaining candidates, preferring GDDP. For each skill, sparse completion evidence is shrunk toward the overall completed-level rating. Tag votes describe level demands, not player ability; inferred strengths and gaps must be shown with confidence and sample coverage. Any optional language model may explain or compare the ranked candidates but must never invent level IDs.
 
 Feedback is applied in distinct ways: played/completed marks update only the in-memory profile; disliked levels are excluded; liked levels receive a small ranking bonus; explicit ranking adjustments are added directly to fit scores. Too-easy/too-hard feedback contributes a bounded per-skill correction through normalized GDDL tag shares. Each observation is capped at half a GDDL rating point and shrunk toward zero with sparse evidence. Field-level updates preserve previously entered feedback.
 
