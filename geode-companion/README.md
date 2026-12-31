@@ -47,3 +47,10 @@ cmake --build build --parallel
 ```
 
 The Geode CLI must have installed the matching SDK and configured `GEODE_SDK` in the environment. The local CMake configure may need the target-specific preset supplied by your CLI installation.
+
+
+## License
+
+This companion is licensed under **GNU General Public License v3.0 only (GPL-3.0-only)**. See the repository-root `LICENSE` file.
+
+The Windows and Android 64-bit `.geode` packages are produced by the [Geode companion GitHub Actions workflow](https://github.com/D1spell-tech/gd-next/actions/workflows/geode-companion.yml). Download the corresponding artifact from a successful run.

@@ -44,13 +44,14 @@ Optional Geode companion --> explicit local telemetry export --+
 - **GDDL** — source for public demon ratings and community tag votes. GD Next currently targets API v4 level and tag routes. The local skill profile is derived from completed-level evidence; it is not fetched from a remote player profile.
   With `--include-completed`, sync prioritizes completed-level IDs, then candidates from the current GDDP tier and the next two tiers. With `--include-discovery`, it also collects a bounded popularity-sorted sample of rated solo demons outside GDDP. The sample is resumed from `data/gddl-discovery.json`; every discovered ID is enriched through the same v4 level and tag routes.
 - **AREDL** — planned specialist source for extreme demons, not the general candidate catalog.
-- **Optional Geode companion** — may export granular attempt/death telemetry that the save does not contain. It must remain separate from the recommendation engine and must be opt-in.
+- **Optional Geode companion** — emits a local Practice Coach-compatible attempt export after explicit opt-in. The Python core imports it into a separate SQLite archive; it remains separate from the game save and from remote API payloads.
 
 ## Application structure
 
 - **Python core** owns save parsing, API clients, public metadata caching, profile estimation, feedback storage, and recommendation ranking.
 - **SQLite feedback store** is local to `data/feedback.sqlite3`; it is read only by the client and is never part of API requests.
 - **SQLite telemetry archive** is local to `data/telemetry.sqlite3`; Practice Coach v1 exports are imported only after an explicit user action. Attempt records are never sent to GDDL/GDDP.
+- **Optional Geode companion** lives under `geode-companion/`. Its main consent setting defaults to false; when enabled it stores only level/attempt metadata in its own Geode saved-data file. It makes no network requests and does not read or modify `CCGameManager.dat`.
 - **Application service** exposes structured analysis reports independently of the CLI and presentation layer.
 - **CLI** remains useful for diagnostics, automation, and development.
 - **Desktop GUI** calls the same application service directly; it does not duplicate recommendation logic or parse CLI output. PySide6 is optional and is imported only when the GUI command is used.

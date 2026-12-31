@@ -219,7 +219,7 @@ The project intentionally does not depend on the GDBrowser proxy for core data. 
 - [x] Search the local level catalog and filter by source
 - [x] Copy level IDs, record feedback, add notes, and adjust ranking manually
 - [x] Open verified GDDL level pages for cached records
-- [ ] Optional import of a Geode attempt-history export
+- [x] Import a Geode / Practice Coach attempt-history export locally
 
 ## Optional Geode companion
 
@@ -236,9 +236,15 @@ The mod does not read or modify `CCGameManager.dat`, makes no network requests, 
 - [x] Import Practice Coach v1 `saved.json` into a separate local SQLite archive
 - [x] Idempotently preserve retained attempts, deaths, completions, and abandons
 - [x] Add a Practice data tab with preliminary death-hotspot intervals
-- [ ] Build a dedicated optional Geode companion that emits the same documented JSON contract
-- [ ] Require explicit opt-in inside the mod before collecting or exporting telemetry
-- [ ] No gameplay or save-file modifications
+- [x] Build an optional Geode companion that emits the compatible documented JSON contract; Windows and Android 64-bit CI builds pass
+- [x] Require explicit opt-in inside the mod before collection; telemetry is disabled by default
+- [x] No gameplay changes and no reads/writes to `CCGameManager.dat`
+
+### 0.6 — Adaptive attempt-aware recommendations
+
+- [ ] Use death, abandon, and normal-clear history to estimate consistency.
+- [ ] Show telemetry coverage/confidence and avoid conclusions from sparse samples.
+- [ ] Suggest personal practice goals around weak sections without modifying game data.
 
 ## Development
 
