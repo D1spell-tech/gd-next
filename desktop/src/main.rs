@@ -331,8 +331,10 @@ fn append_debug_log(data_dir: &Path, message: &str) {
 }
 
 fn chrono_like_timestamp() -> String {
-    // A compact UTC-ish timestamp without adding a date/time runtime dependency.
-    format!("{:?}", std::time::SystemTime::now())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| format!("unix:{}", value.as_secs()))
+        .unwrap_or_else(|_| "time-unavailable".to_owned())
 }
 
 fn sanitize_line(line: &str, save_path: &str, data_dir: &Path) -> String {
@@ -528,6 +530,7 @@ struct GdNextApp {
     catalog_tier_filter: String,
     catalog_source_filter: String,
     catalog_visible_limit: usize,
+    recommendation_lane: String,
     feedback_records: Vec<Value>,
     feedback_loaded: bool,
     feedback_search: String,
@@ -608,6 +611,7 @@ impl GdNextApp {
             catalog_tier_filter: "All tiers".to_owned(),
             catalog_source_filter: "All sources".to_owned(),
             catalog_visible_limit: 250,
+            recommendation_lane: "All".to_owned(),
             feedback_records: Vec::new(),
             feedback_loaded: false,
             feedback_search: String::new(),
@@ -750,6 +754,10 @@ impl GdNextApp {
     }
 
     fn start_sync_gddl(&mut self, context: egui::Context) {
+        if self.sync_include_completed && self.save_path.trim().is_empty() {
+            self.set_status("Select a save file before synchronizing completed levels.".to_owned());
+            return;
+        }
         let mut args = vec![
             "sync-gddl".to_owned(),
             "--data-dir".to_owned(),
@@ -1381,11 +1389,10 @@ impl GdNextApp {
             return;
         };
 
-        let mut selected_lane = "All".to_owned();
         ui.horizontal_wrapped(|ui| {
             for lane in ["All", "Finish First", "Comfort", "Stretch", "Reach"] {
-                if ui.selectable_label(selected_lane == lane, lane).clicked() {
-                    selected_lane = lane.to_owned();
+                if ui.selectable_label(self.recommendation_lane == lane, lane).clicked() {
+                    self.recommendation_lane = lane.to_owned();
                 }
             }
         });
@@ -1400,7 +1407,7 @@ impl GdNextApp {
 
         egui::ScrollArea::vertical().show(ui, |ui| {
             for (title, key) in lanes {
-                if selected_lane != "All" && selected_lane != title {
+                if self.recommendation_lane != "All" && self.recommendation_lane != title {
                     continue;
                 }
                 ui.add_space(8.0);
@@ -1578,6 +1585,10 @@ impl GdNextApp {
 
         ui.separator();
         ui.heading("Saved records");
+        ui.horizontal(|ui| {
+            ui.label("Search feedback");
+            ui.add(egui::TextEdit::singleline(&mut self.feedback_search).desired_width(220.0));
+        });
         let query = self.feedback_search.to_lowercase();
         let records = self.feedback_records.clone();
         egui::ScrollArea::vertical().show(ui, |ui| {
