@@ -280,7 +280,7 @@ def test_gddl_discovery_catalog_resumes_pagination_and_deduplicates(tmp_path: Pa
     assert client.pages == [0, 1]
 
 
-def test_discovery_ids_are_synced_after_active_tiers_before_rest_of_gddp(tmp_path: Path):
+def test_discovery_ids_are_synced_after_curated_gddp_catalog(tmp_path: Path):
     class FakeClient:
         def __init__(self):
             self.calls = []
@@ -300,12 +300,13 @@ def test_discovery_ids_are_synced_after_active_tiers_before_rest_of_gddp(tmp_pat
     result = sync_gddl_catalog(
         [{"level_ids": [10, 20]}, {"level_ids": [30, 40]}],
         tmp_path / "gddl-levels.json",
-        limit=5,
+        limit=6,
         extra_level_ids=[99],
         priority_level_ids=[20, 30],
         discovery_level_ids=[50, 20, 60],
         client=client,
     )
-    assert client.calls == [99, 20, 30, 40, 50]
+    # Complete the curated GDDP IDs before enrichment of the discovery sample.
+    assert client.calls == [99, 20, 30, 10, 40, 50]
     assert result["discovery_level_ids"] == 3
     assert result["additional_discovery_level_ids"] == 2
