@@ -19,3 +19,16 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Run tests
         run: python -m pytest -q
+  gui-smoke:
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install package and optional GUI dependencies
+        run: python -m pip install -e ".[dev,gui]"
+      - name: Run desktop catalog smoke test
+        run: python -m pytest -q tests/test_gui_smoke.py

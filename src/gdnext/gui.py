@@ -82,8 +82,8 @@ class CatalogDialog(QDialog):
 
         copy_button.clicked.connect(self.copy_selected_id)
         close_button.clicked.connect(self.accept)
-        self.search.textChanged.connect(self.apply_filters)
-        self.source_filter.currentTextChanged.connect(self.apply_filters)
+        self.search.textChanged.connect(lambda _text: self.apply_filters())
+        self.source_filter.currentTextChanged.connect(lambda _text: self.apply_filters())
         self._populate()
 
     def _populate(self) -> None:
