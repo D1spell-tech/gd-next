@@ -12,6 +12,7 @@ from .gddl import load_gddl_catalog, load_gddl_discovery_ids
 from .recommend import build_recommendations
 from .savefile import default_save_path, extract_profile, load_save
 from .skill import build_skill_profile, build_skill_recommendations
+from .telemetry import load_telemetry_map, merge_telemetry_into_profile, summarize_telemetry
 
 
 def build_analysis(
@@ -21,12 +22,15 @@ def build_analysis(
     *,
     discovery_ids: list[int] | None = None,
     feedback: dict[int, dict[str, Any]] | None = None,
+    telemetry: dict[str, dict[str, Any]] | None = None,
     limit: int = 5,
 ) -> dict[str, Any]:
     """Build a structured report without filesystem access or console output."""
     feedback = feedback or {}
     discovery_ids = discovery_ids or []
+    telemetry = telemetry or {}
     profile = merge_feedback_into_profile(raw_profile, feedback)
+    profile = merge_telemetry_into_profile(profile, telemetry)
     baseline = build_recommendations(profile, tiers, limit=limit, feedback=feedback)
     skill_profile = build_skill_profile(profile, gddl_levels) if gddl_levels else None
     personalized = (
@@ -84,6 +88,8 @@ def build_analysis(
         "disliked": sum(1 for item in feedback.values() if item.get("preference") == "disliked"),
         "difficulty_rated": sum(1 for item in feedback.values() if item.get("difficulty")),
     }
+    result["telemetry_levels"] = telemetry
+    result["telemetry_summary"] = summarize_telemetry(telemetry)
     result["personalized"] = personalized_ready
 
     if personalized_ready:
@@ -124,12 +130,14 @@ def analyze_profile(
     gddl_levels = load_gddl_catalog(gddl_path) if gddl_path.exists() else {}
     discovery_ids = load_gddl_discovery_ids(root / "gddl-discovery.json")
     feedback = load_feedback_map(root / "feedback.sqlite3")
+    telemetry = load_telemetry_map(root / "telemetry.sqlite3")
     result = build_analysis(
         raw_profile,
         tiers,
         gddl_levels,
         discovery_ids=discovery_ids,
         feedback=feedback,
+        telemetry=telemetry,
         limit=limit,
     )
     result["data_dir"] = str(root)
