@@ -12,7 +12,7 @@ Only stable releases are checked. Drafts and prereleases are not offered by the 
 
 - **Windows x86_64:** downloads `GD-Next-Setup-<version>.exe` and launches Inno Setup silently. The installer uses the existing per-user install location and closes the running app before replacing files. It does not need administrator rights.
 - **Debian / Ubuntu amd64:** downloads `GD-Next_<version>_amd64.deb` and launches `pkexec apt install -y <package>`. The operating system asks the user to authorize package installation.
-- **Portable Linux:** the same verified Debian package is downloaded. If PolicyKit is unavailable, the UI shows the exact local path and a manual `sudo apt install <package>` command.
+- **Portable Linux:** automatic package installation is intentionally disabled to avoid creating a second system-wide copy instead of replacing the portable folder. The updater displays a clear message; download the latest `GD-Next-<version>-linux-x86_64.tar.gz` archive from GitHub Releases and replace the extracted folder manually.
 
 The updater does not run elevated code downloaded from an arbitrary host. It uses fixed GitHub repository URLs, validates the expected asset name, enforces a 100 MiB size ceiling, and verifies the published SHA-256 digest before starting the platform installer.
 

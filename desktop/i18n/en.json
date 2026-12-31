@@ -258,5 +258,6 @@
   "Update verified. Starting the installer…": "Update verified. Starting the installer…",
   "Installer started. GD Next will close.": "Installer started. GD Next will close.",
   "Could not start automatic installation: {}": "Could not start automatic installation: {}",
-  "Update download failed: {}": "Update download failed: {}"
+  "Update download failed: {}": "Update download failed: {}",
+  "Browse all releases": "Browse all releases"
 }

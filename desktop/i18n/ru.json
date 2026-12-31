@@ -258,5 +258,6 @@
   "Update verified. Starting the installer…": "Обновление проверено. Запускаю установщик…",
   "Installer started. GD Next will close.": "Установщик запущен. GD Next закроется.",
   "Could not start automatic installation: {}": "Не удалось запустить автоматическую установку: {}",
-  "Update download failed: {}": "Ошибка загрузки обновления: {}"
+  "Update download failed: {}": "Ошибка загрузки обновления: {}",
+  "Browse all releases": "Открыть все релизы"
 }

@@ -2415,6 +2415,7 @@ impl GdNextApp {
         ui.heading(tr(&self.language, "Software updates"));
         ui.label(tr_format(&self.language, "Installed version: {}", &[env!("CARGO_PKG_VERSION").to_owned()]));
         ui.label(&self.update_status);
+        ui.hyperlink_to(tr(&self.language, "Browse all releases"), "https://github.com/D1spell-tech/gd-next/releases/latest");
         ui.small(tr(&self.language, "Automatic update checks run once every 24 hours."));
         ui.small(tr(&self.language, "Only stable GitHub releases are offered."));
         ui.small(tr(&self.language, "Update packages are checked against the SHA-256 digest published by GitHub Releases."));
