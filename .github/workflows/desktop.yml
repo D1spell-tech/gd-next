@@ -1,18 +1,9 @@
-name: Build desktop application
+name: Build and package desktop installers
 
 on:
   push:
     branches: [main]
-    paths:
-      - "desktop/**"
-      - "packaging/**"
-      - "src/gdnext/**"
-      - "pyproject.toml"
-      - "LICENSE"
-      - "README.md"
-      - "README_RU.md"
-      - "docs/ARCHITECTURE.md"
-      - ".github/workflows/desktop.yml"
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -49,7 +40,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Build the Python core sidecar
+      - name: Build the bundled Python core
         shell: bash
         run: |
           python -m pip install --upgrade pip
@@ -61,78 +52,146 @@ jobs:
           cargo test --manifest-path desktop/Cargo.toml
           cargo build --release --manifest-path desktop/Cargo.toml
 
-      - name: Package Windows bundle
+      - name: Package Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force package | Out-Null
-          Copy-Item desktop/target/release/gd-next-ui.exe package/
-          Copy-Item dist/gdnext-core.exe package/
-          Compress-Archive -Path package/* -DestinationPath gd-next-windows-x86_64.zip
+          $version = python -c "import gdnext; print(gdnext.__version__)"
+          New-Item -ItemType Directory -Force package/windows, output | Out-Null
+          Copy-Item desktop/target/release/gd-next-ui.exe package/windows/
+          Copy-Item dist/gdnext-core.exe package/windows/
+          choco install innosetup --yes --no-progress
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            $candidates = @(
+              "C:\Program Files (x86)\Inno Setup 7\ISCC.exe",
+              "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+              "C:\Program Files\Inno Setup 7\ISCC.exe",
+              "C:\Program Files\Inno Setup 6\ISCC.exe"
+            )
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "Inno Setup compiler (ISCC.exe) was not found." }
+          & $iscc "/DAppVersion=$version" installer/GDNext.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
+          Get-FileHash "output/GD-Next-Setup-$version.exe" -Algorithm SHA256
 
-      - name: Package Linux bundle
+      - name: Package Linux .deb and portable archive
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          mkdir -p package
-          cp desktop/target/release/gd-next-ui package/
-          cp dist/gdnext-core package/
-          chmod +x package/gd-next-ui package/gdnext-core
-          tar -czf gd-next-linux-x86_64.tar.gz -C package .
+          set -euo pipefail
+          VERSION="$(python -c 'import gdnext; print(gdnext.__version__)')"
+          DEB_ROOT="$RUNNER_TEMP/gd-next-deb"
+          mkdir -p "$DEB_ROOT/DEBIAN" \
+            "$DEB_ROOT/opt/gd-next" \
+            "$DEB_ROOT/usr/bin" \
+            "$DEB_ROOT/usr/share/applications" \
+            "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps"
+          install -m 0755 desktop/target/release/gd-next-ui "$DEB_ROOT/opt/gd-next/gd-next-ui"
+          install -m 0755 dist/gdnext-core "$DEB_ROOT/opt/gd-next/gdnext-core"
+          cat > "$DEB_ROOT/usr/bin/gd-next" <<'LAUNCHER'
+          #!/bin/sh
+          exec /opt/gd-next/gd-next-ui "$@"
+          LAUNCHER
+          chmod 0755 "$DEB_ROOT/usr/bin/gd-next"
+          install -m 0644 installer/gd-next.desktop "$DEB_ROOT/usr/share/applications/gd-next.desktop"
+          install -m 0644 installer/gd-next.svg "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/gd-next.svg"
+          cat > "$DEB_ROOT/DEBIAN/control" <<CONTROL
+          Package: gd-next
+          Version: $VERSION
+          Section: games
+          Priority: optional
+          Architecture: amd64
+          Maintainer: D1spell-tech
+          Depends: libc6, libgcc-s1, libstdc++6, libx11-6, libxcb1, libxkbcommon0, libwayland-client0, libgl1, libegl1, libdbus-1-3
+          Homepage: https://github.com/D1spell-tech/gd-next
+          Description: Local-first Geometry Dash profile analyzer and adaptive level recommender
+           Native Rust desktop application with a bundled Python analysis core.
+          CONTROL
+          mkdir -p output
+          dpkg-deb --build --root-owner-group "$DEB_ROOT" "output/GD-Next_${VERSION}_amd64.deb"
+
+          PORTABLE="$RUNNER_TEMP/GD-Next"
+          mkdir -p "$PORTABLE"
+          install -m 0755 desktop/target/release/gd-next-ui "$PORTABLE/gd-next-ui"
+          install -m 0755 dist/gdnext-core "$PORTABLE/gdnext-core"
+          cat > "$PORTABLE/README.txt" <<'PORTABLE_README'
+          GD Next — portable Linux build
+          ==============================
+
+          Run ./gd-next-ui from this directory. Keep gdnext-core beside it.
+
+          The original Windows Geometry Dash CCGameManager.dat file must be
+          selected manually, for example from a Steam/Proton prefix.
+
+          Required runtime libraries are the standard X11/Wayland, XKB,
+          OpenGL/EGL and D-Bus libraries. The .deb package declares these
+          dependencies automatically.
+          PORTABLE_README
+          tar -czf "output/GD-Next-${VERSION}-linux-x86_64.tar.gz" -C "$RUNNER_TEMP" GD-Next
+          sha256sum output/*
 
       - uses: actions/upload-artifact@v7
         with:
-          name: desktop-bundle-${{ matrix.id }}
-          path: |
-            gd-next-windows-x86_64.zip
-            gd-next-linux-x86_64.tar.gz
+          name: desktop-installer-${{ matrix.id }}
+          path: output/*
           if-no-files-found: error
           retention-days: 7
 
   publish:
-    name: Publish desktop release
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    name: Publish desktop installers
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-
       - uses: actions/download-artifact@v8
         with:
-          pattern: desktop-bundle-*
-          path: downloads
+          pattern: desktop-installer-*
+          path: release
           merge-multiple: true
 
-      - name: Prepare release files
+      - name: Prepare release notes and checksums
+        id: meta
+        shell: bash
         run: |
-          mkdir -p release
-          find downloads -type f -name 'gd-next-windows-x86_64.zip' -exec cp {} release/ \;
-          find downloads -type f -name 'gd-next-linux-x86_64.tar.gz' -exec cp {} release/ \;
-          test -s release/gd-next-windows-x86_64.zip
-          test -s release/gd-next-linux-x86_64.tar.gz
-          sha256sum release/*
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          test -s "release/GD-Next-Setup-$VERSION.exe"
+          test -s "release/GD-Next_${VERSION}_amd64.deb"
+          test -s "release/GD-Next-$VERSION-linux-x86_64.tar.gz"
+          sha256sum release/* | tee release/SHA256SUMS.txt
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.7.0
-          name: GD Next v0.7.0
-          target_commitish: ${{ github.sha }}
+          tag_name: ${{ github.ref_name }}
+          name: GD Next ${{ github.ref_name }}
           body: |
-            Native Rust desktop GUI with a bundled Python analysis core.
+            Native Rust desktop application with a bundled Python analysis core.
 
-            | Operating system | Architecture | Download |
+            | Operating system | Architecture | Installer |
             |---|---|---|
-            | Windows | x86_64 | [gd-next-windows-x86_64.zip](https://github.com/${{ github.repository }}/releases/download/v0.7.0/gd-next-windows-x86_64.zip) |
-            | Linux | x86_64 | [gd-next-linux-x86_64.tar.gz](https://github.com/${{ github.repository }}/releases/download/v0.7.0/gd-next-linux-x86_64.tar.gz) |
+            | Windows | x86_64 | [GD-Next-Setup-${{ steps.meta.outputs.version }}.exe](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/GD-Next-Setup-${{ steps.meta.outputs.version }}.exe) |
+            | Debian / Ubuntu | amd64 | [GD-Next_${{ steps.meta.outputs.version }}_amd64.deb](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/GD-Next_${{ steps.meta.outputs.version }}_amd64.deb) |
+            | Linux portable | x86_64 | [GD-Next-${{ steps.meta.outputs.version }}-linux-x86_64.tar.gz](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/GD-Next-${{ steps.meta.outputs.version }}-linux-x86_64.tar.gz) |
 
-            Extract the archive and keep `gdnext-core` next to `gd-next-ui`. No separate Python or Rust installation is needed for these bundles.
+            Windows: run the setup executable; it installs per-user, creates Start Menu shortcuts and supports uninstall.
+
+            Debian/Ubuntu: install with `sudo apt install ./GD-Next_${{ steps.meta.outputs.version }}_amd64.deb`.
+
+            Portable Linux: extract the archive and run `./gd-next-ui`; keep `gdnext-core` beside it.
+
+            SHA-256 checksums are attached as `SHA256SUMS.txt`.
           draft: false
           prerelease: false
           files: |
-            release/gd-next-windows-x86_64.zip
-            release/gd-next-linux-x86_64.tar.gz
+            release/GD-Next-Setup-${{ steps.meta.outputs.version }}.exe
+            release/GD-Next_${{ steps.meta.outputs.version }}_amd64.deb
+            release/GD-Next-${{ steps.meta.outputs.version }}-linux-x86_64.tar.gz
+            release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

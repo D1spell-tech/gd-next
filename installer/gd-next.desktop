@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=GD Next
+Comment=Local-first Geometry Dash profile analyzer and level recommender
+Exec=/usr/bin/gd-next
+Icon=gd-next
+Categories=Game;Utility;
+Terminal=false
+StartupNotify=true
