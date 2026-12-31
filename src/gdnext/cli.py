@@ -129,7 +129,7 @@ def command_sync_gddl(args: argparse.Namespace) -> int:
                 flush=True,
             ),
         )
-    except (CatalogError, GDDLError, SaveFileError) as exc:
+    except (CatalogError, GDDLError, SaveFileError, FeedbackError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
@@ -436,7 +436,7 @@ def command_analyze(args: argparse.Namespace) -> int:
 
     print("\nMethod note:")
     print(f"  {result['method']}")
-    print("  Save data remains local; only public level metadata is downloaded.")
+    print("  Save and feedback data remain local; only public level metadata is downloaded.")
     return 0
 
 
