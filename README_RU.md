@@ -113,7 +113,7 @@ gdnext analyze --json
 
 ### Настольный интерфейс
 
-Скачайте архив для своей системы из [последнего релиза GD Next](https://github.com/D1spell-tech/gd-next/releases/latest):
+Скачайте архив для своей системы из [релиза GD Next 0.7.0](https://github.com/D1spell-tech/gd-next/releases/tag/v0.7.0):
 
 | ОС | Архитектура | Файл |
 |---|---|---|

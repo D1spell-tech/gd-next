@@ -34,7 +34,7 @@ The recommender has three lanes:
 - Stores per-level player feedback in local SQLite: played/completed status, difficulty, preference, notes, and manual ranking adjustments.
 - Partial feedback updates preserve other fields; feedback can be shown, listed, or cleared through the CLI.
 - Merges manual played/completed marks into the in-memory profile without modifying the Geometry Dash save; disliked levels are excluded from recommendations.
-- Provides an optional PySide6 desktop UI with a profile overview, recommendation cards, local catalog search, ID copying, and feedback controls.
+- Provides a native Rust/egui desktop UI for profile overview, Finish First / Comfort / Stretch / Reach recommendations, feedback actions, attempt-history import, and catalog synchronization.
 - Builds per-skill estimates from the GDDL ratings of completed levels and their normalized community tag-vote shares. Sparse skill evidence is shrunk toward the player's overall rating.
 - Ranks **Comfort**, **Stretch**, and **Reach** candidates by the gap between each candidate's GDDL rating and the player's estimated ability in the candidate's tagged skill mix.
 - Summarizes normal-mode full-run repeatability from the latest 5–20 retained runs per online level; practice, abandoned attempts, and checkpoint starts are excluded.
@@ -121,14 +121,16 @@ gdnext analyze --json
 
 ### Desktop interface
 
-Install the optional PySide6 dependency and start the desktop UI:
+Download the self-contained GUI bundle for your operating system from the [GD Next 0.7.0 release](https://github.com/D1spell-tech/gd-next/releases/tag/v0.7.0):
 
-```powershell
-python -m pip install -e ".[gui]"
-gdnext gui
-```
+| Operating system | Architecture | Bundle |
+|---|---|---|
+| Windows | x86_64 | `gd-next-windows-x86_64.zip` |
+| Linux | x86_64 | `gd-next-linux-x86_64.tar.gz` |
 
-The desktop UI uses the same Python analysis service as the CLI. It includes the player overview, Finish First / Comfort / Stretch / Reach cards, local catalog search and filters, ID copying, verified GDDL level-page links for cached records, feedback actions, notes, and manual ranking adjustments. PySide6 is optional; the CLI-only installation does not need it.
+Extract the archive and launch `gd-next-ui.exe` on Windows or `./gd-next-ui` on Linux. Keep `gdnext-core` in the same folder as the GUI executable. The bundle contains the Rust interface and a self-contained Python analysis core; a separate Python or Rust installation is not needed.
+
+The current Rust GUI includes the player overview, Finish First / Comfort / Stretch / Reach recommendations, Played / Completed / Like / Dislike feedback, local attempt-history import, and public catalog synchronization. The Windows save file must be selected manually on Linux (for example, from a Steam/Proton prefix). The Python CLI remains independently installable for scripting and terminal workflows.
 
 ### Importing practice history
 
