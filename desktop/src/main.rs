@@ -737,7 +737,12 @@ impl GdNextApp {
     }
 
     fn apply_customization(&self, context: &egui::Context) {
-        let mut style = (*context.style()).clone();
+        let theme = if self.theme == "light" {
+            egui::Theme::Light
+        } else {
+            egui::Theme::Dark
+        };
+        let mut style = (*context.style_of(theme)).clone();
         style.visuals = if self.theme == "light" {
             egui::Visuals::light()
         } else {
@@ -753,7 +758,8 @@ impl GdNextApp {
         } else {
             egui::vec2(8.0, 8.0)
         };
-        context.set_style(style);
+        context.set_style_of(theme, style);
+        context.set_theme(theme);
     }
 
     fn save_settings(&mut self) {
@@ -1720,7 +1726,7 @@ impl GdNextApp {
             for record in records.iter() {
                 let id = record.get("level_id").map(value_text).unwrap_or_default();
                 let label = tr_format(&self.language, "ID {} · {} · {} · {}", &[
-                    id,
+                    id.clone(),
                     tr(&self.language, record.get("status").and_then(Value::as_str).unwrap_or("—")),
                     tr(&self.language, record.get("difficulty").and_then(Value::as_str).unwrap_or("—")),
                     tr(&self.language, record.get("preference").and_then(Value::as_str).unwrap_or("—"))
