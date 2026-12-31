@@ -2226,7 +2226,7 @@ impl GdNextApp {
     }
 
     fn start_update_download(&mut self, context: egui::Context) {
-        if self.update_busy {
+        if self.update_busy || self.busy {
             return;
         }
         let Some(info) = self.update_info.clone() else {
@@ -2417,7 +2417,7 @@ impl GdNextApp {
                 self.start_update_check(ui.ctx().clone());
             }
             if let Some(info) = self.update_info.clone() {
-                if ui.add_enabled(!self.update_busy, egui::Button::new(tr(&self.language, "Download and install"))).clicked() {
+                if ui.add_enabled(!self.update_busy && !self.busy, egui::Button::new(tr(&self.language, "Download and install"))).clicked() {
                     self.start_update_download(ui.ctx().clone());
                 }
                 ui.hyperlink_to(tr(&self.language, "Release notes"), info.release_url);
