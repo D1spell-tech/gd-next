@@ -1,3 +1,14 @@
+## 0.8.0 — Installer, full CLI GUI and diagnostics
+
+- Added a per-user Windows Setup.exe installer with Start Menu shortcuts, optional desktop shortcut, and uninstall support.
+- Added a Debian/Ubuntu amd64 package and a portable Linux x86_64 archive.
+- Fixed hidden Windows sidecar execution with CREATE_NO_WINDOW; child output remains captured for UI status and diagnostics.
+- Expanded the Rust GUI with local catalog browsing, recommendation-lane filtering, complete feedback CRUD, all GDDL sync options, cache audits, telemetry import/filtering, and Settings / Debug.
+- Added a persistent opt-in debug log, sanitized diagnostic summary, clipboard copy, and report export.
+- Added structured JSON output for feedback show/list and telemetry summary.
+- Added exact direct .geode links for Geode Index submission.
+- Reworked README badges and installation instructions.
+
 ## 0.7.0 — Native Rust GUI and Linux desktop support
 
 - Added a native Rust/egui desktop application for Windows x86_64 and Linux x86_64.

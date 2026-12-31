@@ -1,10 +1,10 @@
 # GD Next
 
-[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[![Desktop release](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FD1spell-tech%2Fgd-next%2Freleases%2Ftags%2Fv0.8.0&query=%24.tag_name&label=desktop&logo=github)](https://github.com/D1spell-tech/gd-next/releases/tag/v0.8.0) [![CI](https://img.shields.io/github/actions/workflow/status/D1spell-tech/gd-next/tests.yml?branch=main&label=CI)](https://github.com/D1spell-tech/gd-next/actions/workflows/tests.yml) [![Desktop build](https://img.shields.io/github/actions/workflow/status/D1spell-tech/gd-next/desktop.yml?branch=main&label=desktop%20build)](https://github.com/D1spell-tech/gd-next/actions/workflows/desktop.yml) [![Downloads](https://img.shields.io/github/downloads/D1spell-tech/gd-next/v0.8.0/total?label=downloads&logo=github)](https://github.com/D1spell-tech/gd-next/releases/tag/v0.8.0) [![License](https://img.shields.io/github/license/D1spell-tech/gd-next?label=GPL-3.0-only)](LICENSE) [![Windows](https://img.shields.io/badge/Windows-x86__64-0078D6?logo=windows&logoColor=white)](#desktop-installers) [![Linux](https://img.shields.io/badge/Linux-x86__64-FCC624?logo=linux&logoColor=black)](#desktop-installers) [![Rust](https://img.shields.io/badge/Rust-egui-orange?logo=rust&logoColor=white)](desktop/) [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml) [![Geode mod](https://img.shields.io/badge/Geode%20mod-v0.1.2-7952B3?logo=github)](docs/GEODE_SUBMISSION.md)
 
 **GD Next** — кроссплатформенное приложение для анализа профиля Geometry Dash и подбора следующих уровней. Нативный интерфейс написан на Rust и использует существующее Python-ядро для анализа сохранения, каталогов, телеметрии и рекомендаций.
 
-Версия `0.7.0` добавляет нативный Rust GUI для Windows x86_64 и Linux x86_64. Архивы релиза содержат GUI и автономное Python-ядро: устанавливать Python или Rust обычному пользователю не нужно. Отдельный сервер GD Next не требуется — публичные каталоги загружаются напрямую, а персональные данные остаются на устройстве.
+Версия `0.8.0` включает нативное desktop-приложение на Rust и установщики для Windows и Linux. GUI использует то же Python-ядро, что и CLI, запускает его в фоне без отдельных консольных окон и предоставляет анализ профиля, рекомендации, синхронизацию каталогов, аудит кеша, управление обратной связью и аналитику попыток.
 
 Это не полностью офлайн-программа: интернет нужен для первоначальной загрузки каталогов и обновления рейтингов. После синхронизации необходимых данных анализ может работать по локальному кешу.
 
@@ -16,7 +16,7 @@
 - **Stretch** — контролируемое усложнение или развитие менее подтверждённого навыка.
 - **Reach** — более амбициозные цели на перспективу.
 
-## Возможности версии 0.7.0
+## Возможности версии 0.8.0
 
 - Чтение `CCGameManager.dat` без изменения исходного файла.
 - Расшифровка Windows-сохранения: XOR `0x0B` → URL-safe Base64 → GZip → XML.
@@ -111,16 +111,29 @@ JSON-результат:
 gdnext analyze --json
 ```
 
-### Настольный интерфейс
+### Установщики desktop-приложения
 
-Скачайте архив для своей системы из [релиза GD Next 0.7.0](https://github.com/D1spell-tech/gd-next/releases/tag/v0.7.0):
+Скачайте установщик для своей ОС из [релиза GD Next 0.8.0](https://github.com/D1spell-tech/gd-next/releases/tag/v0.8.0):
 
-| ОС | Архитектура | Файл |
+| ОС | Архитектура | Установщик |
 |---|---|---|
-| Windows | x86_64 | `gd-next-windows-x86_64.zip` |
-| Linux | x86_64 | `gd-next-linux-x86_64.tar.gz` |
+| Windows | x86_64 | \`GD-Next-Setup-0.8.0.exe\` |
+| Debian / Ubuntu | amd64 | \`GD-Next_0.8.0_amd64.deb\` |
+| Linux portable | x86_64 | \`GD-Next-0.8.0-linux-x86_64.tar.gz\` |
 
-Распакуйте архив и запустите `gd-next-ui.exe` в Windows или `./gd-next-ui` в Linux. Не перемещайте `gdnext-core` из папки рядом с GUI: это локальное Python-ядро, которое вызывает Rust-интерфейс. В GUI доступны обзор профиля, Finish First / Comfort / Stretch / Reach, локальная обратная связь, импорт телеметрии и синхронизация публичных каталогов. Команда `gdnext gui` также запускает Rust GUI, если бинарник находится рядом с CLI или доступен через `PATH`.
+В Windows запустите Setup.exe. Программа устанавливается в профиль пользователя, добавляет ярлык в меню «Пуск», по желанию создаёт ярлык на рабочем столе и регистрирует деинсталлятор. Права администратора не нужны.
+
+В Debian/Ubuntu установите пакет командой:
+
+\`\`\`bash
+sudo apt install ./GD-Next_0.8.0_amd64.deb
+\`\`\`
+
+Portable-архив Linux можно распаковать в любую папку и запустить \`./gd-next-ui\`. Файл \`gdnext-core\` должен оставаться рядом. Для Linux нужны системные библиотеки X11/Wayland, XKB, OpenGL/EGL и D-Bus.
+
+Rust GUI использует то же Python-ядро, что и CLI. Все операции выполняются в фоне, без открытия консольного окна для каждого вызова Python. Интерфейс покрывает анализ профиля, лимит рекомендаций, поиск по каталогу, параметры синхронизации GDDL, аудит кеша, все поля обратной связи, импорт и фильтрацию истории попыток. В Linux Windows-сохранение Geometry Dash нужно выбрать вручную, например внутри Steam/Proton prefix.
+
+Python CLI по-прежнему можно устанавливать отдельно для скриптов и терминальной работы. Команда \`gdnext gui\` запускает Rust GUI, если бинарник доступен рядом с CLI или через \`PATH\`.
 
 ### Импорт истории попыток
 
@@ -193,10 +206,12 @@ gdnext feedback clear 123456
 - [x] Локальное хранение feedback в SQLite и повторное ранжирование.
 - [x] Ручные исключения и корректировки рекомендаций.
 
-### 0.4 / 0.7 — desktop-интерфейс
+### 0.4 / 0.8 — desktop-интерфейс
 
 - [x] Первый GUI-прототип поверх Python-ядра (PySide6).
-- [x] Перенос основного интерфейса на Rust (egui) и сборки Windows/Linux x86_64.
+- [x] Нативный интерфейс на Rust/egui с установщиками Windows/Linux.
+- [x] Настройки и диагностический лог с экспортом отчёта.
+- [x] Интеграция CLI: sync-catalog, все параметры sync-gddl, verify-cache, feedback CRUD, telemetry import/summary.
 - [x] Обзор профиля и карточки Finish First / Comfort / Stretch / Reach.
 - [x] Поиск по локальному каталогу и фильтр источника.
 - [x] Копирование ID, отметки обратной связи, заметки и ручная корректировка приоритета.
@@ -215,7 +230,11 @@ gdnext telemetry import "C:\путь\к\saved.json"
 
 Мод не читает и не изменяет `CCGameManager.dat`, не выполняет сетевые запросы и не передаёт историю попыток. Для отключения сбора выключите главный переключатель. Ранее собранные данные останутся в сохранении самого мода, пока пользователь не удалит их через управление данными Geode.
 
-Мод подготовлен к отправке в [Geode Index](https://geode-sdk.org/), но сама публикация требует входа владельца через GitHub и проверки модератором. `.geode`-файлы нужно оставить в GitHub Releases: индекс скачивает их напрямую и проверяет checksum. Сборки под разные версии игры и платформы перечислены в [релизах companion](https://github.com/D1spell-tech/gd-next/releases?q=gdnext-telemetry). Подробности — в [инструкции отправки](docs/GEODE_SUBMISSION.md).
+**Прямая ссылка для Geode Index — Windows, Geometry Dash 2.2091 / Geode 6.2.0:**
+
+\`https://github.com/D1spell-tech/gd-next/releases/download/gdnext-telemetry-v0.1.2/gdnext-telemetry-win-gd2091.geode\`
+
+Скопируйте этот URL в форму **Submit a new mod** на сайте Geode. Прямые ссылки для остальных версий игры и платформ приведены в [инструкции отправки](docs/GEODE_SUBMISSION.md). Мод пока не опубликован в индексе. Файлы \`.geode\` нужно оставить в GitHub Releases: индекс скачивает их напрямую и проверяет checksum, поэтому нельзя заменять или удалять уже отправленные сборки.
 
 ### 0.5 — дополнительная телеметрия
 

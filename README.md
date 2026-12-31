@@ -1,10 +1,10 @@
 # GD Next
 
-[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[![Desktop release](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FD1spell-tech%2Fgd-next%2Freleases%2Ftags%2Fv0.8.0&query=%24.tag_name&label=desktop&logo=github)](https://github.com/D1spell-tech/gd-next/releases/tag/v0.8.0) [![CI](https://img.shields.io/github/actions/workflow/status/D1spell-tech/gd-next/tests.yml?branch=main&label=CI)](https://github.com/D1spell-tech/gd-next/actions/workflows/tests.yml) [![Desktop build](https://img.shields.io/github/actions/workflow/status/D1spell-tech/gd-next/desktop.yml?branch=main&label=desktop%20build)](https://github.com/D1spell-tech/gd-next/actions/workflows/desktop.yml) [![Downloads](https://img.shields.io/github/downloads/D1spell-tech/gd-next/v0.8.0/total?label=downloads&logo=github)](https://github.com/D1spell-tech/gd-next/releases/tag/v0.8.0) [![License](https://img.shields.io/github/license/D1spell-tech/gd-next?label=GPL-3.0-only)](LICENSE) [![Windows](https://img.shields.io/badge/Windows-x86__64-0078D6?logo=windows&logoColor=white)](#desktop-installers) [![Linux](https://img.shields.io/badge/Linux-x86__64-FCC624?logo=linux&logoColor=black)](#desktop-installers) [![Rust](https://img.shields.io/badge/Rust-egui-orange?logo=rust&logoColor=white)](desktop/) [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml) [![Geode mod](https://img.shields.io/badge/Geode%20mod-v0.1.2-7952B3?logo=github)](docs/GEODE_SUBMISSION.md)
 
 **GD Next** is a cross-platform Geometry Dash profile analyzer and adaptive level recommender. A native Rust desktop interface runs on top of the established Python analysis core, combining a local game save with public progression catalogs, ratings, and community skill tags.
 
-Version `0.7.0` adds a native Rust desktop GUI for Windows x86_64 and Linux x86_64 while retaining the Python core for save parsing, catalog sync, telemetry, and recommendations. The desktop bundles include the GUI and a self-contained Python sidecar, so end users do not need to install Python or Rust. GD Next does not need a dedicated server: it queries public data sources directly and keeps private player data on the device.
+Version `0.8.0` ships a native Rust desktop application with Windows and Linux installers. The GUI uses the same Python core as the CLI, runs it as a hidden background process on Windows, and exposes profile analysis, recommendation ranking, catalog synchronization, cache audits, feedback management, and practice telemetry. End users do not need to install Python or Rust.
 
 ## Why this project exists
 
@@ -119,18 +119,29 @@ Machine-readable output:
 gdnext analyze --json
 ```
 
-### Desktop interface
+### Desktop installers
 
-Download the self-contained GUI bundle for your operating system from the [GD Next 0.7.0 release](https://github.com/D1spell-tech/gd-next/releases/tag/v0.7.0):
+Download the installer for your operating system from the [GD Next v0.8.0 release](https://github.com/D1spell-tech/gd-next/releases/tag/v0.8.0):
 
-| Operating system | Architecture | Bundle |
+| Operating system | Architecture | Installer |
 |---|---|---|
-| Windows | x86_64 | `gd-next-windows-x86_64.zip` |
-| Linux | x86_64 | `gd-next-linux-x86_64.tar.gz` |
+| Windows | x86_64 | \`GD-Next-Setup-0.8.0.exe\` |
+| Debian / Ubuntu | amd64 | \`GD-Next_0.8.0_amd64.deb\` |
+| Linux portable | x86_64 | \`GD-Next-0.8.0-linux-x86_64.tar.gz\` |
 
-Extract the archive and launch `gd-next-ui.exe` on Windows or `./gd-next-ui` on Linux. Keep `gdnext-core` in the same folder as the GUI executable. The bundle contains the Rust interface and a self-contained Python analysis core; a separate Python or Rust installation is not needed.
+On Windows, run the setup executable. It installs per-user, creates a Start Menu shortcut, optionally creates a desktop shortcut, and registers an uninstaller. It does not need administrator rights.
 
-The current Rust GUI includes the player overview, Finish First / Comfort / Stretch / Reach recommendations, Played / Completed / Like / Dislike feedback, local attempt-history import, and public catalog synchronization. The Windows save file must be selected manually on Linux (for example, from a Steam/Proton prefix). The Python CLI remains independently installable for scripting and terminal workflows.
+On Debian or Ubuntu, install the package with:
+
+\`\`\`bash
+sudo apt install ./GD-Next_0.8.0_amd64.deb
+\`\`\`
+
+The portable Linux archive can be extracted anywhere; launch \`./gd-next-ui\` and keep \`gdnext-core\` beside it. Linux requires the system X11/Wayland, XKB, OpenGL/EGL and D-Bus runtime libraries.
+
+The Rust GUI uses the same Python core as the CLI. All operations run in the background without opening Python console windows. The GUI exposes the CLI's profile analysis, recommendation limit, local catalog search, all GDDL synchronization options, cache verification, full per-level feedback fields, attempt-history import and filtering, and JSON-backed reports. Linux users must select the Windows Geometry Dash save manually, for example from a Steam/Proton prefix.
+
+The Python core remains separately installable for scripting and terminal workflows. \`gdnext gui\` launches the Rust executable when it is available beside the CLI or on \`PATH\`.
 
 ### Importing practice history
 
@@ -218,9 +229,10 @@ The project intentionally does not depend on the GDBrowser proxy for core data. 
 - [x] Re-rank candidates using feedback
 - [x] Preserve manual overrides and exclusions
 
-### 0.4 — Desktop interface
+### 0.4 / 0.8 — Desktop interface
 
-- [x] Add a first desktop GUI on top of the existing Python core (PySide6)
+- [x] First PySide6 GUI prototype on top of the Python core
+- [x] Native Rust/egui GUI with Windows and Linux installers
 - [x] Profile overview and Finish First / Comfort / Stretch / Reach recommendation cards
 - [x] Search the local level catalog and filter by source
 - [x] Copy level IDs, record feedback, add notes, and adjust ranking manually
@@ -239,7 +251,11 @@ gdnext telemetry import "C:\path\to\saved.json"
 
 The mod does not read or modify `CCGameManager.dat`, makes no network requests, and never uploads attempt history. Turning off the main setting stops new collection. Previously recorded data remains in the mod's own save file until removed through Geode's mod-data controls.
 
-The companion is prepared for submission to the [Geode Index](https://geode-sdk.org/); publication still requires an authenticated maintainer submission and review. Keep the `.geode` files in immutable GitHub Releases because the Geode Index downloads and checksums those files. Version-specific Windows and Android packages are listed in [companion releases](https://github.com/D1spell-tech/gd-next/releases?q=gdnext-telemetry). See [the submission notes](docs/GEODE_SUBMISSION.md).
+**Direct Geode Index package link — Windows, Geometry Dash 2.2091 / Geode 6.2.0:**
+
+\`https://github.com/D1spell-tech/gd-next/releases/download/gdnext-telemetry-v0.1.2/gdnext-telemetry-win-gd2091.geode\`
+
+Paste that direct URL into the Geode website's **Submit a new mod** form. Other platform/version combinations and their direct links are listed in [the Geode submission guide](docs/GEODE_SUBMISSION.md). The mod is not yet listed in the index. Keep all versioned files in GitHub Releases: the index downloads and checksums the files, so do not replace or delete an already submitted asset.
 
 ### 0.5 — Optional telemetry companion
 
