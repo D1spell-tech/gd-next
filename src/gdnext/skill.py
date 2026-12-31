@@ -399,7 +399,6 @@ def build_skill_recommendations(
         selected.extend(discovery_candidates[:discovery_slots])
 
         if len(selected) < limit:
-            remaining_gddp = gddp_candidates[len(selected) - min(len(selected), len(gddp_candidates)):]
             selected_ids = {item["level_id"] for item in selected}
             remaining_gddp = [item for item in gddp_candidates if item["level_id"] not in selected_ids]
             selected.extend(remaining_gddp[: limit - len(selected)])
