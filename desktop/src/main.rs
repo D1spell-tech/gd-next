@@ -638,7 +638,7 @@ fn launch_update_installer(package: &Path) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
         Command::new("pkexec")
-            .arg("apt-get")
+            .arg("apt")
             .arg("install")
             .arg("-y")
             .arg(package)
